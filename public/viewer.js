@@ -89,6 +89,7 @@
     editorPower();
     FIND('LOCKUP').value = 'LOCKUP_NONE';
     showLockup();
+    if (typeof showAvailable === 'function') showAvailable();
   };
   // Preon is a toggle, lit when the page opens. The Power button, turning the blade on with it
   // lit, plays the preon first and ignites PREON_MS later, the editor's stand-in length for any
@@ -149,6 +150,79 @@
     var n = rest.match(/^(?:RgbArg\s*<\s*\w+\s*,\s*)?(\w+)/);
     return n && HUES[n[1]] ? hueOf.apply(null, HUES[n[1]]) : null;
   };
+  // Effects as buttons, shown only for what the style uses and only while they can happen: a
+  // button is "on" (ignited only), "off" (off only) or "any". The editor's own buttons (Clash,
+  // Stab, Blast, Force, Boot, NewFont) and the lockup toggles are shown or hidden in place; any
+  // other EFFECT_ the style names gets its own button. Effects the page already plays another way
+  // (preon, ignition, retraction, the begin and end of a lockup or drag) get no button.
+  var styleCode = '';
+  var EDITOR_BUTTONS = [
+    { fn: 'AddClash',   when: 'on',  uses: /EFFECT_CLASH\b|ClashL\b/ },
+    { fn: 'AddStab',    when: 'on',  uses: /EFFECT_STAB\b|StabL\b/ },
+    { fn: 'AddBlast',   when: 'on',  uses: /EFFECT_BLAST\b|Blast\w*L\b/ },
+    { fn: 'AddForce',   when: 'on',  uses: /EFFECT_FORCE\b/ },
+    { fn: 'AddBoot',    when: 'off', uses: /EFFECT_BOOT\b/ },
+    { fn: 'AddNewfont', when: 'any', uses: /EFFECT_NEWFONT\b/ },
+  ];
+  EDITOR_BUTTONS.forEach(function (d) {
+    d.el = document.querySelector('.page-left button[onclick="' + d.fn + '()"]');
+  });
+  var LOCKUP_USES = {
+    LOCKUP_NORMAL: /LOCKUP_NORMAL\b|LockupL\b/,
+    LOCKUP_DRAG: /LOCKUP_DRAG\b|DragL\b/,
+    LOCKUP_MELT: /LOCKUP_MELT\b|MeltL\b/,
+    LOCKUP_LIGHTNING_BLOCK: /LOCKUP_LIGHTNING_BLOCK\b|LightningBlockL\b/,
+  };
+  var PLAYED_ELSEWHERE = ['CLASH', 'STAB', 'BLAST', 'FORCE', 'BOOT', 'NEWFONT', 'PREON', 'IGNITION',
+    'RETRACTION', 'LOCKUP_BEGIN', 'LOCKUP_END', 'DRAG_BEGIN', 'DRAG_END'];
+  var EFFECT_WHEN = { POWERSAVE: 'on', VOLUME_LEVEL: 'off', POSTOFF: 'off' };
+  var effectsBox = document.getElementById('viewer_effects');
+  var extraButtons = [];
+  var LABELS = { POWERSAVE: 'Power Save', POSTOFF: 'Post Off' };
+  var label = function (name) {
+    if (LABELS[name]) return LABELS[name];
+    return name.toLowerCase().split('_').map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1); }).join(' ');
+  };
+  var buildEffectButtons = function (code) {
+    effectsBox.innerHTML = '';
+    extraButtons = [];
+    var seen = {};
+    (code.match(/\bEFFECT_[A-Z0-9_]+\b/g) || []).forEach(function (full) {
+      var name = full.slice(7);
+      if (seen[name] || PLAYED_ELSEWHERE.indexOf(name) >= 0 || window[full] === undefined) return;
+      seen[name] = true;
+      var b = document.createElement('button');
+      b.textContent = label(name);
+      b.title = 'Plays ' + full + '.';
+      b.addEventListener('click', function () { blade.addEffect(window[full], 0.0); });
+      effectsBox.appendChild(b);
+      extraButtons.push({ el: b, when: EFFECT_WHEN[name] || 'any' });
+    });
+  };
+  var fits = function (when) { return when === 'any' || (when === 'on') === !!STATE_ON; };
+  var showAvailable = function () {
+    EDITOR_BUTTONS.forEach(function (d) {
+      if (d.el) d.el.classList.toggle('viewer-hidden', !d.uses.test(styleCode) || !fits(d.when));
+    });
+    lockupButtons.forEach(function (b) {
+      b.classList.toggle('viewer-hidden', !LOCKUP_USES[b.dataset.lockup].test(styleCode) || !STATE_ON);
+    });
+    extraButtons.forEach(function (x) { x.el.classList.toggle('viewer-hidden', !fits(x.when)); });
+  };
+  // Color change: a button that shows the Color slider (or Variant stepper) while lit.
+  var colorBtn = document.getElementById('viewer_color_btn');
+  var colorOpen = false, colorUsable = false;
+  var setColorOpen = function (open) {
+    colorOpen = open;
+    colorBtn.classList.toggle('button-latched', open);
+  };
+  colorBtn.addEventListener('click', function () {
+    setColorOpen(!colorOpen);
+    var show = colorUsable && colorOpen;
+    document.getElementById('viewer_var').classList.toggle('viewer-hidden', !show);
+    var altShown = !document.getElementById('viewer_alt').classList.contains('viewer-hidden');
+    document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !show && !altShown);
+  });
   var fitControls = function () {
     var code = (FIND('style').value || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     var wheel = /RotateColorsX\s*<\s*Variation\b/.test(code);
@@ -160,31 +234,20 @@
     if (argMode) { usesVar = true; wheel = true; }
     document.querySelector('#viewer_var .variant-label').textContent = (list && !wheel) ? 'Variant' : 'Color';
     var stepper = list && !wheel;
-    document.getElementById('viewer_var').classList.toggle('viewer-hidden', !usesVar);
+    // Color change is a button; the slider (or stepper) shows only while it is lit.
+    colorUsable = usesVar;
+    colorBtn.classList.toggle('viewer-hidden', !usesVar);
+    if (!usesVar) setColorOpen(false);
+    document.getElementById('viewer_var').classList.toggle('viewer-hidden', !(usesVar && colorOpen));
     document.getElementById('viewer_alt').classList.toggle('viewer-hidden', !usesAlt);
-    document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !usesVar && !usesAlt);
+    document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !(usesVar && colorOpen) && !usesAlt);
     slider.classList.toggle('viewer-hidden', stepper);
     document.getElementById('VARIANT_MINUS').classList.toggle('viewer-hidden', !stepper);
     document.getElementById('VARIANT_PLUS').classList.toggle('viewer-hidden', !stepper);
-    // More Effects lists only the effects the style names (EFFECT_...); a group left empty hides,
-    // and with none at all the menu and Do Selected Effect hide together.
-    var menu = FIND('more_effects_menu'), any = false;
-    Array.prototype.forEach.call(menu.querySelectorAll('optgroup'), function (g) {
-      var shown = 0;
-      Array.prototype.forEach.call(g.querySelectorAll('option'), function (o) {
-        var name = 'EFFECT_' + o.text;
-        var used = new RegExp('\\b' + name + '\\b').test(code);
-        o.hidden = !used;
-        if (used) shown++;
-      });
-      g.hidden = !shown;
-      if (shown) any = true;
-    });
-    if (menu.selectedOptions[0] && menu.selectedOptions[0].hidden) {
-      menu.value = '';
-      menu.dispatchEvent(new Event('change'));
-    }
-    menu.closest('.more-menu-container').classList.toggle('viewer-hidden', !any);
+    // Effects are buttons, shown only for what the style uses and only while they can happen.
+    styleCode = code;
+    buildEffectButtons(code);
+    showAvailable();
     var drawTrack = function (h) {
       slider.classList.toggle('hue-track', h !== null);
       if (h === null) return;
@@ -245,6 +308,7 @@
     window.default_arguments = [];
     updateVariantValue(0);
     FIND('ALT').value = 0;
+    setColorOpen(false);
     var menu = FIND('more_effects_menu');
     if (menu.value !== '') { menu.value = ''; menu.dispatchEvent(new Event('change')); }
   };

@@ -203,7 +203,7 @@ body {
   position: relative;
   vertical-align: top;
   width: 50%;
-  padding-bottom: 30px;
+  padding-bottom: 0;
 }
 .page-right {
   vertical-align: top;
@@ -734,6 +734,7 @@ body.dark-mode .page-left #ALT:focus { outline: none; border-color: #025192; }
 body.dark-mode .page-left #ALT_MINUS,
 body.dark-mode .page-left #ALT_PLUS { padding: 0 8px; margin: 0; }
 /* Variant and Alt show only when the style uses them (viewer.js). */
+.page-left .viewer-effects { display: contents; }
 .page-left .viewer-var,
 .page-left .viewer-alt { display: inline-flex; align-items: center; gap: 6px; }
 body.dark-mode .page-left #VARIANT_MINUS,
@@ -1634,6 +1635,8 @@ void main() {
       <button class="viewer-lockup" data-lockup="LOCKUP_DRAG" title="Hold a drag. Click again to end it.">Drag</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_MELT" title="Hold a melt. Click again to end it.">Melt</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_LIGHTNING_BLOCK" title="Hold a lightning block. Click again to end it.">Lightning Block</button>
+      <span id="viewer_effects" class="viewer-effects"></span>
+      <button id="viewer_color_btn" class="viewer-hidden" title="Change the blade's color: shows a slider that turns it around the color wheel. Click again to hide it.">Color change</button>
       <select class="viewer-hidden"
         id="LOCKUP" name="lockup"
         title="Choose a Lockup Type to begin lockup effect. Choose &quot;No Lockup&quot; to end lockup."
@@ -1645,7 +1648,7 @@ void main() {
         <option value=LOCKUP_LIGHTNING_BLOCK>LB</option>
       </select>
 
-    <span class="more-menu-container">
+    <span class="more-menu-container viewer-hidden">
       <select
         id="more_effects_menu"
         title="This menu contains all of the additional EFFECTS. Select one, then use the &quot;Do Selected Effect&quot; button to trigger the effect." >
@@ -1749,7 +1752,7 @@ void main() {
             <i class="fa-solid fa-cog"></i> Settings</button>
       </span>
 
-        <div id="settings_panel" class="settings-panel"
+        <div id="settings_panel" class="settings-panel viewer-hidden"
           title="Turning on checkboxes saves your settings for future visits to the Style Editor page.">
 
           <button

@@ -22,7 +22,7 @@ camera.position.set(6.3, 1.6, 0);
 // the vertical field of view is set so the visible width is that span over FRAME_FILL, leaving
 // a little margin for swings.
 const SABER_SPAN = 116;
-const FRAME_FILL = 0.80;   // leaves room for the blade's glow on every side
+const FRAME_FILL = 0.70;   // leaves room for the blade's glow and a swing on every side
 function frameSaber(cam, aspect) {
   const halfWidth = (SABER_SPAN / FRAME_FILL) / 2;
   cam.fov = 2 * Math.atan(halfWidth / (200 * aspect)) * 180 / Math.PI;
