@@ -6,7 +6,7 @@
   <!-- This should show up in search engine results. -->
   <meta name="description" content="ProffieOS Style Editor: Customize your Proffieboard saber blade animations with this browser based tool.">
   <link rel="shortcut icon" type="image/png" href="SE_Favicon.png">
-  <title>ProffieOS Style Editor</title>
+  <title>Proffie Style Viewer</title>
 
 <style>
 /*
@@ -690,6 +690,58 @@ body.dark-mode .page-left input[type="button"]:active {
   border-color: #025192;
   color: #fff;
 }
+/* Preon and Postoff: small switches stacked left of Power, lit (on) when the page opens. */
+body.dark-mode .page-left .viewer-switches {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  margin: 0 8px 6px 0;
+  vertical-align: top;
+}
+body.dark-mode .page-left button.viewer-switch,
+body.dark-mode .page-left button.viewer-switch:hover,
+body.dark-mode .page-left button.viewer-switch:active {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 12px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  opacity: 1;
+  color: #888;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 12px;
+  cursor: pointer;
+}
+body.dark-mode .page-left button.viewer-switch.button-latched { color: #ccc; }
+body.dark-mode .page-left button.viewer-switch:hover { color: #fff; }
+.page-left .viewer-switch-track {
+  position: relative;
+  width: 20px;
+  height: 10px;
+  border-radius: 5px;
+  background: #333;
+  transition: background 0.15s;
+}
+.page-left .viewer-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #888;
+  transition: left 0.15s, background 0.15s;
+}
+.page-left .viewer-switch.button-latched .viewer-switch-track { background: #025192; }
+.page-left .viewer-switch.button-latched .viewer-switch-track::after { left: 11px; background: #fff; }
 /* Variant and Alt: one tight group, no panel. */
 body.dark-mode .page-left .variant-alt-container {
   display: inline-flex;
@@ -765,6 +817,21 @@ body.dark-mode .page-left .variant-slider.hue-track::-moz-range-thumb {
   border: 2px solid #111;
 }
 /* Paste style sits over the blade's top-left corner, dim until the mouse is over it. */
+/* Shown over the blade while the browser holds sound back: the first click lights it. */
+body.dark-mode .page-left #viewer_ignite {
+  position: absolute;
+  top: 72%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 16px;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: none;
+  z-index: 1;
+}
+body.dark-mode .page-left #viewer_ignite.viewer-hidden { display: none; }
 body.dark-mode .page-left #viewer_paste {
   position: absolute;
   top: 10px;
@@ -777,7 +844,7 @@ body.dark-mode .page-left #viewer_paste {
 body.dark-mode .page-left #viewer_tilt {
   position: absolute;
   left: 18px;
-  top: 50%;
+  top: 0;
   transform: translateY(-50%);
   writing-mode: vertical-lr;
   direction: rtl;
@@ -1636,6 +1703,7 @@ void main() {
           onclick='AddClickedEffect()'>
         </canvas>
         <input id="viewer_tilt" type="range" min="-90" max="90" step="1" value="0" title="Tilt the blade up or down. Click to level it again.">
+        <div id="viewer_ignite" class="viewer-hidden">Click to ignite</div>
         <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
         <button
           id="ENLARGE" class="viewer-hidden"
@@ -1643,9 +1711,14 @@ void main() {
           style="position:absolute; bottom:10px; right:10px;">Enlarge</button>
       </div>
       <br>
-      <button
-        title="When lit, Power plays the preon (EFFECT_PREON) first and ignites half a second later, as a font with preon sounds does. Click to turn it off or on."
-        id="viewer_preon" class="button-latched">Preon</button>
+      <span class="viewer-switches">
+        <button
+        title="When lit, Power plays the preon (EFFECT_PREON) first and ignites when the preon sound ends, as a font with preon sounds does. Click to turn it off or on."
+        id="viewer_preon" class="viewer-switch button-latched"><span class="viewer-switch-track"></span>Preon</button>
+        <button
+        title="When lit, the post-off (EFFECT_POSTOFF) plays as the blade finishes retracting, as a font with post-off sounds does. Click to turn it off or on."
+        id="viewer_postoff" class="viewer-switch button-latched"><span class="viewer-switch-track"></span>Postoff</button>
+      </span>
       <button
         id="POWER_BUTTON" 
         title="Turn the blade On and Off. Simulates ignition and retraction events on the blade."
@@ -1672,6 +1745,7 @@ void main() {
       <button class="viewer-lockup" data-lockup="LOCKUP_NORMAL" title="Hold a lockup. Click again to end it.">Lockup</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_DRAG" title="Hold a drag. Click again to end it.">Drag</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_MELT" title="Hold a melt. Click again to end it.">Melt</button>
+      <span id="viewer_twist" class="viewer-level viewer-hidden" title="Rotate the hilt, as the melt reads it (TwistAngle). Click without dragging to set it back to 0."><span class="variant-label">Twist</span><input id="viewer_twist_range" type="range" class="variant-slider" min="-180" max="180" step="1" value="0"><span id="viewer_twist_value" class="variant-label">0&deg;</span></span>
       <button class="viewer-lockup" data-lockup="LOCKUP_LIGHTNING_BLOCK" title="Hold a lightning block. Click again to end it.">Lightning Block</button>
       <span id="viewer_effects" class="viewer-effects"></span>
       <button id="viewer_color_btn" class="viewer-hidden" title="Change the blade's color: shows a slider that turns it around the color wheel. Click again to hide it.">Color change</button>
@@ -1703,7 +1777,7 @@ void main() {
           <span class="variant-label">Variant</span>
           <input
             id="VARIANT_SLIDER" name=varslider type=range class="variant-slider"
-            title="Drag, or use the mouse wheel, to change the Variant. Double-click to set it back to 0."
+            title="Drag, or use the mouse wheel, to change the color. Click without dragging to go back to the style's own color."
             min="0" max="32768" step="1" value="0"
             oninput="updateVariantValue(this.value)" >
           <input
@@ -1899,6 +1973,7 @@ void main() {
     </tr>
   </table>
   <script src="style_editor.js"></script>
+  <script src="viewer-sound.js"></script>
   <script src="viewer.js"></script>
   </body>
 </html>

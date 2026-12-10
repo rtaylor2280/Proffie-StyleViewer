@@ -2,9 +2,57 @@
 // blade shows it. A style in the address (?S=) is shown when the page opens. The editor's own
 // text box (#style) stays on the page, hidden, because style_editor.js reads and writes it.
 (function () {
-  // The blade is shown lit: the page opens ignited, and every paste plays the ignition again.
-  var powerOn = function () { if (!STATE_ON) ClickPower(); };
-  var reignite = function () { if (STATE_ON) ClickPower(); ClickPower(); };
+  // A click on a slider without dragging sets it back to its start (tilt and twist level, the
+  // color the style's own); a drag moves it as usual.
+  function clickResets(range, reset) {
+    var press = null;
+    range.addEventListener('pointerdown', function (e) { press = { x: e.clientX, y: e.clientY, moved: false }; });
+    range.addEventListener('pointermove', function (e) {
+      if (press && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 3) press.moved = true;
+    });
+    range.addEventListener('pointerup', function () {
+      if (press && !press.moved) reset();
+      press = null;
+    });
+  }
+  // The blade is shown lit: the page lights it as it opens, and every paste plays the ignition again.
+  // The page opens with the blade off and lights it as Power does (the preon first, when Preon is
+  // on), once the font has loaded so its sounds play with it.
+  // With a font loaded and the browser holding sound back until a click, the blade waits, off,
+  // with "Click to ignite" over it; that first click lights it and is not also taken as a press
+  // of whatever it landed on.
+  var powerOn = function () {
+    ViewerSound.ready.then(function () {
+      if (!ViewerSound.held()) { if (!STATE_ON) ViewerPowerButton(); return; }
+      var hint = document.getElementById('viewer_ignite');
+      hint.classList.remove('viewer-hidden');
+      var swallow = function (e) { e.stopPropagation(); e.preventDefault(); window.removeEventListener('click', swallow, true); };
+      window.addEventListener('click', swallow, true);
+      ViewerSound.whenHeard().then(function () {
+        // A key press lets sound play too; no click is waiting to be swallowed then.
+        setTimeout(function () { window.removeEventListener('click', swallow, true); }, 500);
+        hint.classList.add('viewer-hidden');
+        if (!STATE_ON) ViewerPowerButton();
+      });
+    });
+  };
+  var reignite = function () {
+    if (STATE_ON) { ViewerSound.quiet = true; ClickPower(); ViewerSound.quiet = false; }
+    ClickPower();
+  };
+  // Every effect the blade gets also plays its sound, when a font is loaded (viewer-sound.js).
+  var editorAddEffect = blade.addEffect.bind(blade);
+  blade.addEffect = function (type, location) {
+    ViewerSound.onEffect(type);
+    return editorAddEffect(type, location);
+  };
+  // A stab gets a random strength of its own, the way the editor gives each clash one.
+  var editorStab = window.AddStab;
+  window.AddStab = function () {
+    current_clash_value = 200 + random(1600);
+    current_clash_strength = 100 + random(current_clash_value);
+    editorStab();
+  };
   var show = function (s) {
     s = expandHelpers((s || '').trim());
     if (!s) return false;
@@ -123,10 +171,22 @@
     if (h > availH && availH > 60) { h = availH; w = h * ASPECT; }
     // Not smaller than this, however small the window: past it the page scrolls.
     if (w < MIN_W) { w = MIN_W; h = w / ASPECT; }
+    // A tilted blade takes more height: the area grows into the room left in the window, and the
+    // controls move down, before the blade is made smaller to fit.
+    // The tilt slider keeps to the level-size area, so it does not move while it is dragged.
+    if (tilt) {
+      tilt.style.top = Math.round(h / 2) + 'px';
+      tilt.style.height = Math.round(h * 0.6) + 'px';
+    }
+    if (tilt && !swinging) {
+      var need = w * Math.abs(Math.sin(tiltRad())) / 0.75;
+      if (need > h) h = Math.max(h, Math.min(need, availH));
+    }
     w = Math.floor(w); h = Math.floor(h);
     // Only the on-screen size: render.js resizes its drawing buffer and camera when it sees the
     // buffer differ from this, and setting the buffer here would hide the change from it.
     c.style.width = w + 'px'; c.style.height = h + 'px';
+    if (tilt && !swinging) setTiltMatrix();
   };
   // Re-fit on any change of the window's size, however it was made, at most once a frame.
   var queued = false;
@@ -161,30 +221,126 @@
   // the work: a button sets the menu and calls OnLockupChange as picking from it would. One is
   // lit at a time; clicking the lit one ends the lockup. Power, which ends a lockup in the
   // editor, unlights them.
+  var lockupName = function (v) {
+    return ['LOCKUP_NORMAL', 'LOCKUP_DRAG', 'LOCKUP_MELT', 'LOCKUP_LIGHTNING_BLOCK'].filter(function (n) {
+      return v && window[n] === v;
+    })[0] || null;
+  };
   var lockupButtons = Array.prototype.slice.call(document.querySelectorAll('.viewer-lockup'));
   var showLockup = function () {
     lockupButtons.forEach(function (b) {
       b.classList.toggle('button-latched', !!STATE_LOCKUP && STATE_LOCKUP === window[b.dataset.lockup]);
     });
+    showTwist();
+  };
+  // Twist: the hilt's rotation, as TwistAngle<N, OFFSET> reads it (ProffieOS's formula, from
+  // functions/twist_angle.h), in place of the editor's stand-in that cycles on its own. While a
+  // melt is held in a style that uses TwistAngle, a slider turns the hilt.
+  var twistDeg = 0;
+  var twistBox = document.getElementById('viewer_twist');
+  var twistRange = document.getElementById('viewer_twist_range');
+  var twistValue = document.getElementById('viewer_twist_value');
+  var twistAngleRun = TwistAngleClass.prototype.run;
+  TwistAngleClass.prototype.run = function (b) {
+    twistAngleRun.call(this, b);
+    var a = Math.round(twistDeg * 32768 / 180);
+    var v = ((a + (+this.OFFSET || 0)) * (+this.N || 2)) & 0xffff;
+    if (v >= 0x8000) v = 0x10000 - v;
+    this.var_ = v;
+  };
+  var setTwist = function (d) {
+    twistDeg = +d;
+    twistRange.value = twistDeg;
+    twistValue.textContent = twistDeg + '°';
+  };
+  twistRange.addEventListener('input', function () { setTwist(twistRange.value); });
+  clickResets(twistRange, function () { setTwist(0); });
+  var showTwist = function () {
+    var code = FIND('style').value || '';
+    var shown = !!(STATE_LOCKUP && STATE_LOCKUP === LOCKUP_MELT && /\bTwistAngle\b/.test(code));
+    twistBox.classList.toggle('viewer-hidden', !shown);
+    // Each melt starts with the hilt level.
+    if (!shown && twistDeg !== 0) setTwist(0);
+  };
+  var setLockup = function (name) {
+    var from = lockupName(STATE_LOCKUP);
+    FIND('LOCKUP').value = name || 'LOCKUP_NONE';
+    OnLockupChange();
+    ViewerSound.lockup(from, lockupName(STATE_LOCKUP));
+    showLockup();
   };
   lockupButtons.forEach(function (b) {
     b.addEventListener('click', function () {
-      FIND('LOCKUP').value = STATE_LOCKUP === window[b.dataset.lockup] ? 'LOCKUP_NONE' : b.dataset.lockup;
-      OnLockupChange();
-      showLockup();
+      var name = STATE_LOCKUP === window[b.dataset.lockup] ? null : b.dataset.lockup;
+      if (name === 'LOCKUP_MELT') closeSliders('melt');
+      setLockup(name);
     });
   });
+  // One slider at a time: opening Color change, holding a melt (Twist), or opening Volume or
+  // Battery closes whichever other one is open, and a held melt ends.
+  var closeSliders = function (keep) {
+    if (keep !== 'color' && colorOpen) { setColorOpen(false); showColor(); }
+    if (keep !== 'melt' && STATE_LOCKUP && STATE_LOCKUP === LOCKUP_MELT) setLockup(null);
+    extraButtons.forEach(function (x) { if (x !== keep && x.open && x.setOpen) x.setOpen(false); });
+  };
+  // Post-off follows a retraction by itself: EFFECT_POSTOFF on the frame the style's retraction
+  // (its InOutTrL) finishes, so the blade goes straight into it. A style with no InOutTrL gets it
+  // when the retraction sound would end. None if the blade is lit again first, or for a style
+  // swap, which turns the blade off and on at once.
+  var postoffPending = false, postoffTimer = null, lastInOutRun = 0;
+  // Postoff is a toggle, lit when the page opens, like Preon.
+  var postoffOn = true;
+  var postoffBtn = document.getElementById('viewer_postoff');
+  postoffBtn.addEventListener('click', function () {
+    postoffOn = !postoffOn;
+    postoffBtn.classList.toggle('button-latched', postoffOn);
+  });
+  var firePostoff = function () {
+    if (!postoffPending || STATE_ON) return;
+    postoffPending = false;
+    clearTimeout(postoffTimer);
+    blade.addEffect(EFFECT_POSTOFF, 0.0);
+  };
+  var inOutRun = InOutTrLClass.prototype.run;
+  InOutTrLClass.prototype.run = function (b) {
+    var retracting = this.in_active_;
+    var r = inOutRun.call(this, b);
+    lastInOutRun = performance.now();
+    if (retracting && !this.in_active_) firePostoff();
+    return r;
+  };
   var editorPower = window.ClickPower;
   window.ClickPower = function () {
     editorPower();
+    clearTimeout(postoffTimer);
+    postoffPending = !STATE_ON && !ViewerSound.quiet && postoffOn;
+    if (postoffPending) {
+      postoffTimer = setTimeout(function () {
+        if (performance.now() - lastInOutRun > 500) firePostoff();
+      }, ViewerSound.wavMs('RETRACTION') || WAV_MS.RETRACTION);
+    }
     FIND('LOCKUP').value = 'LOCKUP_NONE';
     showLockup();
     if (typeof showAvailable === 'function') showAvailable();
   };
+  // Sound lengths (WavLen<>), which the page has no font for: the median of each across 325 real
+  // fonts (preon 233 files, out 1066, in 707, pstoff 197), and the editor's 500 ms for the rest.
+  var WAV_MS = { PREON: 1880, IGNITION: 1550, RETRACTION: 830, POSTOFF: 2330 };
+  var wavMsByEffect = {};
+  Object.keys(WAV_MS).forEach(function (k) { wavMsByEffect[window['EFFECT_' + k]] = WAV_MS[k]; });
+  var effectName = {};
+  Object.keys(window).forEach(function (k) {
+    if (/^EFFECT_/.test(k) && typeof window[k] === 'number') effectName[window[k]] = k.slice(7);
+  });
+  // With a font loaded, the length of the sound itself.
+  WavLenClass.prototype.getInteger = function () {
+    var e = this.EFFECT && this.EFFECT.getInteger ? this.EFFECT.getInteger(0) : undefined;
+    return ViewerSound.wavMs(effectName[e]) || wavMsByEffect[e] || 500;
+  };
   // Preon is a toggle, lit when the page opens. The Power button, turning the blade on with it
-  // lit, plays the preon first and ignites PREON_MS later, the editor's stand-in length for any
-  // sound (WavLen is 500). Opening the page and pasting a style ignite straight away.
-  var PREON_MS = 500;
+  // lit, plays the preon first and ignites when its sound would end. Opening the page and
+  // pasting a style ignite straight away.
+  var PREON_MS = WAV_MS.PREON;
   var preonOn = true, preonPending = false;
   var preonBtn = document.getElementById('viewer_preon');
   preonBtn.addEventListener('click', function () {
@@ -196,20 +352,21 @@
     if (!STATE_ON && preonOn) {
       preonPending = true;
       AddPreon();
-      setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); }, PREON_MS);
+      setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); },
+        ViewerSound.wavMs('PREON') || PREON_MS);
       return;
     }
     ClickPower();
   };
   // Variant: the mouse wheel over the slider nudges it (256 a notch, 1/128 of the range; Shift for
-  // 1 at a time) and a double-click sets it back to 0. Alt: the wheel over the Alt group steps it.
+  // 1 at a time) and a click without dragging sets it back to 0. Alt: the wheel over the Alt group steps it.
   var slider = document.getElementById('VARIANT_SLIDER');
   slider.addEventListener('wheel', function (e) {
     e.preventDefault();
     var step = e.shiftKey ? 1 : 256;
     updateVariantValue(Variant() + (e.deltaY < 0 ? step : -step));
   }, { passive: false });
-  slider.addEventListener('dblclick', function () { updateVariantValue(0); });
+  clickResets(slider, function () { updateVariantValue(0); });
   ['ALT', 'ALT_MINUS', 'ALT_PLUS'].forEach(function (id) {
     document.getElementById(id).addEventListener('wheel', function (e) {
       e.preventDefault();
@@ -265,7 +422,7 @@
   };
   var PLAYED_ELSEWHERE = ['CLASH', 'STAB', 'BLAST', 'FORCE', 'BOOT', 'NEWFONT', 'PREON', 'IGNITION',
     'RETRACTION', 'LOCKUP_BEGIN', 'LOCKUP_END', 'DRAG_BEGIN', 'DRAG_END', 'FAST_ON', 'FAST_OFF',
-    'INTERACTIVE_PREON', 'ON', 'OFF'];
+    'INTERACTIVE_PREON', 'ON', 'OFF', 'POSTOFF'];
   // When Fett263's prop (saber_fett263_buttons.h) fires each effect: twists with a button held
   // fire USER1-4 lit and USER5-8 off; battery and volume levels, and a clash, while off.
   var EFFECT_WHEN = {
@@ -273,7 +430,7 @@
     USER5: 'off', USER6: 'off', USER7: 'off', USER8: 'off',
     POWERSAVE: 'on', QUOTE: 'on', NEXT_QUOTE: 'on', INTERACTIVE_BLAST: 'on',
     BEGIN_BATTLE_MODE: 'on', END_BATTLE_MODE: 'on', BEGIN_AUTO_BLAST: 'on', END_AUTO_BLAST: 'on',
-    BATTERY_LEVEL: 'off', VOLUME_LEVEL: 'off', OFF_CLASH: 'off', POSTOFF: 'off',
+    BATTERY_LEVEL: 'off', VOLUME_LEVEL: 'off', OFF_CLASH: 'off',
   };
   // Effects the style fires itself (TrDoEffect<TRANSITION, EFFECT, ...>, any variant) get no
   // button, since the style plays them when whatever fires them happens; unless the prop fires
@@ -349,7 +506,20 @@
           b.classList.toggle('button-latched', open);
           box.classList.toggle('viewer-hidden', !open);
         };
-        b.addEventListener('click', function () { x.setOpen(!x.open); if (x.open) play(); });
+        b.addEventListener('click', function () {
+          if (!x.open) closeSliders(x);
+          x.setOpen(!x.open);
+          if (x.open) play();
+        });
+        // A twist of the hilt (right-drag on the blade) moves an open level, as the volume menu
+        // does on a saber; the blade shows it at most every 150 ms while it moves.
+        var lastShown = 0;
+        x.twist = function (deg) {
+          lv.value = Math.max(0, Math.min(100, lv.value + deg * 0.25));
+          range.value = lv.value;
+          pct.textContent = Math.round(lv.value) + '%';
+          if (performance.now() - lastShown > 150) { lastShown = performance.now(); play(); }
+        };
       } else {
         b.title = 'Plays ' + full + '.';
         b.addEventListener('click', play);
@@ -388,7 +558,11 @@
     var altShown = !document.getElementById('viewer_alt').classList.contains('viewer-hidden');
     document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !show && !altShown);
   };
-  colorBtn.addEventListener('click', function () { setColorOpen(!colorOpen); showColor(); });
+  colorBtn.addEventListener('click', function () {
+    if (!colorOpen) closeSliders('color');
+    setColorOpen(!colorOpen);
+    showColor();
+  });
   var fitControls = function () {
     var code = (FIND('style').value || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     var wheel = /RotateColorsX\s*<\s*Variation\b/.test(code);
@@ -400,6 +574,7 @@
     if (argMode) { usesVar = true; wheel = true; }
     document.querySelector('#viewer_var .variant-label').textContent = (list && !wheel) ? 'Variant' : 'Color';
     var stepper = list && !wheel;
+    colorStepper = stepper;
     // Color change is a button; the slider (or stepper) shows only while it is lit.
     colorUsable = usesVar;
     if (!usesVar) setColorOpen(false);
@@ -491,9 +666,53 @@
       : 'Click to swing the blade with your mouse.';
   };
   window.mouse_move = function (e) { if (swinging) editorMove(e); };
+  // Holding the right button on the blade and moving across it twists the hilt: it turns whichever
+  // of Twist (melt held), Color (Color change open) and Volume or Battery (open) is showing, half
+  // a degree per pixel. A right-click with no movement does nothing, and the browser's menu does
+  // not open over the blade. Swinging is unaffected.
+  var colorStepper = false, twistDrag = null, colorSteps = 0;
+  var twistBy = function (deg) {
+    if (!twistBox.classList.contains('viewer-hidden')) {
+      setTwist((((twistDeg + deg + 180) % 360) + 360) % 360 - 180);
+    }
+    if (colorUsable && colorOpen) {
+      if (colorStepper) {
+        colorSteps += deg;
+        while (Math.abs(colorSteps) >= 45) {
+          var step = colorSteps > 0 ? 1 : -1;
+          colorSteps -= step * 45;
+          updateVariantValue(Math.max(0, Variant() + step));
+        }
+      } else {
+        updateVariantValue(Math.round(((Variant() + deg * 32768 / 360) % 32768 + 32768) % 32768));
+      }
+    }
+    extraButtons.forEach(function (x) { if (x.open && x.twist) x.twist(deg); });
+  };
+  var bladeArea = FIND('canvas_id');
+  bladeArea.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  bladeArea.addEventListener('pointerdown', function (e) {
+    if (e.button !== 2) return;
+    twistDrag = { x: e.clientX, y: e.clientY };
+    colorSteps = 0;
+    bladeArea.setPointerCapture(e.pointerId);
+  });
+  // Only movement across the blade twists: for a level blade that is up and down, for a tilted
+  // one it turns with the tilt. Toward the blade's upper side is a positive twist.
+  bladeArea.addEventListener('pointermove', function (e) {
+    if (!twistDrag || !(e.buttons & 2)) return;
+    var dx = e.clientX - twistDrag.x, dy = e.clientY - twistDrag.y;
+    twistDrag.x = e.clientX; twistDrag.y = e.clientY;
+    var a = tiltRad();
+    var across = -(dx * Math.sin(a) + dy * Math.cos(a));
+    if (across) twistBy(across * 0.5);
+  });
+  var endTwist = function (e) { if (twistDrag && e.button === 2) twistDrag = null; };
+  bladeArea.addEventListener('pointerup', endTwist);
+  bladeArea.addEventListener('pointercancel', function () { twistDrag = null; });
   window.mouse_leave = function (e) { setSwinging(false); editorLeave(e); applyTilt(); };
   window.AddClickedEffect = function () {
-    if (!swinging) { setSwinging(true); return; }
+    if (!swinging) { tilt.value = 0; applyTilt(); setSwinging(true); return; }
     editorClick();
   };
   window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { setSwinging(false); }, 0); });
@@ -509,8 +728,8 @@
     tilt.style.setProperty('--tilt-track', 'linear-gradient(to top, #333 ' + lo + '%, #025192 ' + lo +
       '%, #025192 ' + hi + '%, #333 ' + hi + '%)');
   };
-  var applyTilt = function () {
-    drawTiltTrack();
+  var applyTilt = function () { drawTiltTrack(); fit(); };
+  var setTiltMatrix = function () {
     var a = tiltRad(), c = FIND('canvas_id');
     // The blade's height on screen at a tilt, kept within 75% of the area's height for the glow.
     var room = 0.75 * (c.clientWidth ? c.clientHeight / c.clientWidth : 1 / ASPECT);
@@ -526,19 +745,9 @@
     IN_FRAME = true; BLADE_ANGLE = tiltRad();
     try { return bladeAngleRun.call(this, blade); } finally { IN_FRAME = false; BLADE_ANGLE = keep; }
   };
-  var tiltDrag = null;
-  tilt.addEventListener('pointerdown', function (e) { tiltDrag = { y: e.clientY, moved: false }; });
-  tilt.addEventListener('pointermove', function (e) {
-    if (tiltDrag && Math.abs(e.clientY - tiltDrag.y) > 3) tiltDrag.moved = true;
-  });
-  tilt.addEventListener('pointerup', function () {
-    if (tiltDrag && !tiltDrag.moved) { tilt.value = 0; applyTilt(); }
-    tiltDrag = null;
-  });
+  clickResets(tilt, function () { tilt.value = 0; applyTilt(); });
   tilt.addEventListener('input', function () { drawTiltTrack(); if (!swinging) applyTilt(); });
   drawTiltTrack();
-  tilt.addEventListener('dblclick', function () { tilt.value = 0; applyTilt(); });
-  window.addEventListener('resize', function () { if (!swinging) applyTilt(); });
   // The button reads the clipboard; where the browser will not allow that, it says how to paste.
   var btn = document.getElementById('viewer_paste');
   btn.addEventListener('click', function () {
