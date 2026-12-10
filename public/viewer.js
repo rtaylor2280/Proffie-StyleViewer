@@ -13,10 +13,11 @@
     reignite();
     return true;
   };
-  // The blade area is as large as the window allows, keeping the editor's shape (about 4.3 to 1),
+  // The blade area is as large as the window allows, keeping a 3 to 1 shape (taller than the
+  // editor's 4.3 to 1, for room above and below a swung blade),
   // so the blade fills it at any size: full width, unless the controls below would then fall
   // off the bottom of the window, in which case the height decides.
-  var ASPECT = 1280 / 296;
+  var ASPECT = 3;
   var MIN_W = 480;
   var fit = function () {
     var c = FIND('canvas_id');
