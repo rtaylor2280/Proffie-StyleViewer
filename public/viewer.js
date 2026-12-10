@@ -55,7 +55,10 @@
       fit();
     }
   }, 500);
-  window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { fit(); powerOn(); }, 0); });
+  // Always the editor's dark look (buttons, text), on a black page; not saved as a setting.
+  window.addEventListener('DOMContentLoaded', function () {
+    setTimeout(function () { document.body.classList.add('dark-mode'); fit(); powerOn(); }, 0);
+  });
   document.addEventListener('paste', function (e) {
     // The Variant and Alt boxes take pasted numbers as usual.
     var t = e.target;
