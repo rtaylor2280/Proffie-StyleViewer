@@ -184,6 +184,8 @@
       tilt.style.top = Math.round(h / 2) + 'px';
       tilt.style.height = Math.round(h * 0.6) + 'px';
     }
+    // So does the swing slider, near its bottom.
+    if (swingRange) swingRange.style.top = Math.round(h - 24) + 'px';
     if (tilt && !swinging) {
       var need = w * Math.abs(Math.sin(tiltRad())) / 0.75;
       if (need > h) h = Math.max(h, Math.min(need, availH));
@@ -259,7 +261,7 @@
   var setTwist = function (d) {
     twistDeg = +d;
     twistRange.value = twistDeg;
-    twistValue.textContent = twistDeg + '°';
+    twistValue.textContent = Math.round(twistDeg) + '°';
   };
   twistRange.addEventListener('input', function () { setTwist(twistRange.value); });
   clickResets(twistRange, function () { setTwist(0); });
@@ -677,13 +679,39 @@
       ? 'Move the mouse to swing. Click to clash. Move off the blade to stop.'
       : 'Click to swing the blade with your mouse.';
   };
-  window.mouse_move = function (e) { if (swinging) editorMove(e); };
+  // While the hilt is being twisted (right button held) the swing holds where it is.
+  window.mouse_move = function (e) { if (swinging && !heldPose) editorMove(e); };
   // Holding the right button on the blade and moving across it twists the hilt: it turns whichever
   // of Twist (melt held), Color (Color change open) and Volume or Battery (open) is showing, half
   // a degree per pixel. A right-click with no movement does nothing, and the browser's menu does
-  // not open over the blade. Swinging is unaffected.
+  // not open over the blade.
   var colorStepper = false, twistDrag = null, colorSteps = 0;
+  // The hilt itself turns with the twist while the right button is held, and springs back to
+  // level when it is let go. A twist in place makes no swing sound: ProffieOS leaves the spin
+  // about the blade's own axis out of the swing speed.
+  var rollDeg = 0, rollBack = null;
+  // Swinging with the mouse, a twist holds the blade at the pose it had when the right button
+  // went down and turns it there; it follows the mouse again once it has sprung back.
+  var heldPose = null;
+  var setRoll = function (d) {
+    rollDeg = d;
+    if (heldPose) MOVE_MATRIX = Matrix.mkzrot(rollDeg * Math.PI / 180).mult(heldPose);
+    else if (!swinging) setTiltMatrix();
+  };
+  var springBack = function () {
+    cancelAnimationFrame(rollBack);
+    var from = rollDeg, t0 = performance.now();
+    var step = function (t) {
+      var k = Math.min(1, (t - t0) / 180);
+      setRoll(from * (1 - k) * (1 - k));
+      if (k < 1) rollBack = requestAnimationFrame(step);
+      else heldPose = null;
+    };
+    rollBack = requestAnimationFrame(step);
+  };
   var twistBy = function (deg) {
+    cancelAnimationFrame(rollBack);
+    setRoll(rollDeg + deg);
     if (!twistBox.classList.contains('viewer-hidden')) {
       setTwist((((twistDeg + deg + 180) % 360) + 360) % 360 - 180);
     }
@@ -706,25 +734,32 @@
   bladeArea.addEventListener('pointerdown', function (e) {
     if (e.button !== 2) return;
     twistDrag = { x: e.clientX, y: e.clientY };
+    if (swinging && !heldPose) heldPose = MOVE_MATRIX;
     colorSteps = 0;
     bladeArea.setPointerCapture(e.pointerId);
   });
-  // Only movement across the blade twists: for a level blade that is up and down, for a tilted
-  // one it turns with the tilt. Toward the blade's upper side is a positive twist.
+  // Only movement across the blade twists, across the way the blade points on screen now (tilted,
+  // or held where a mouse swing left it): read from the matrix the blade is drawn with, whose
+  // second column is the blade's direction. A blade pointing straight at the viewer has no
+  // direction on screen; then up and down twist. Toward the blade's upper side is a positive twist.
+  var bladeOnScreen = function () {
+    var m = getSaberMove().values, x = -m[4], y = m[5], len = Math.sqrt(x * x + y * y);
+    return len < 0.2 ? { x: 1, y: 0 } : { x: x / len, y: y / len };
+  };
   bladeArea.addEventListener('pointermove', function (e) {
     if (!twistDrag || !(e.buttons & 2)) return;
     var dx = e.clientX - twistDrag.x, dy = e.clientY - twistDrag.y;
     twistDrag.x = e.clientX; twistDrag.y = e.clientY;
-    var a = tiltRad();
-    var across = -(dx * Math.sin(a) + dy * Math.cos(a));
+    var b = bladeOnScreen();
+    var across = dx * b.y - dy * b.x;
     if (across) twistBy(across * 0.5);
   });
-  var endTwist = function (e) { if (twistDrag && e.button === 2) twistDrag = null; };
+  var endTwist = function (e) { if (twistDrag && e.button === 2) { twistDrag = null; springBack(); } };
   bladeArea.addEventListener('pointerup', endTwist);
-  bladeArea.addEventListener('pointercancel', function () { twistDrag = null; });
-  window.mouse_leave = function (e) { setSwinging(false); editorLeave(e); applyTilt(); };
+  bladeArea.addEventListener('pointercancel', function () { twistDrag = null; springBack(); });
+  window.mouse_leave = function (e) { if (twistDrag) return; heldPose = null; setSwinging(false); editorLeave(e); applyTilt(); };
   window.AddClickedEffect = function () {
-    if (!swinging) { tilt.value = 0; applyTilt(); setSwinging(true); return; }
+    if (!swinging) { tilt.value = 0; swingRange.value = 0; drawSwingTrack(); applyTilt(); setSwinging(true); return; }
     editorClick();
   };
   window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { setSwinging(false); }, 0); });
@@ -748,7 +783,10 @@
     var sin = Math.abs(Math.sin(a));
     var k = sin > room ? room / sin : 1;
     var scale = Matrix.fromValues(k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1);
-    MOVE_MATRIX = Matrix.mkxrot(a).mult(scale);
+    // The hilt turned on its own axis while it is being twisted (right-drag).
+    // (In the editor's Matrix, A.mult(B) turns by A first, so the spin about the blade's own axis
+    // goes on the left.)
+    MOVE_MATRIX = Matrix.mkzrot(rollDeg * Math.PI / 180).mult(Matrix.mkxrot(a).mult(scale));
   };
   var bladeAngleRun = BladeAngleXClass.prototype.run;
   BladeAngleXClass.prototype.run = function (blade) {
@@ -758,6 +796,21 @@
     try { return bladeAngleRun.call(this, blade); } finally { IN_FRAME = false; BLADE_ANGLE = keep; }
   };
   clickResets(tilt, function () { tilt.value = 0; applyTilt(); });
+  // Swing: the slider at the bottom right sets a steady swing speed, 0 (still) to 800 degrees a
+  // second, for SwingSpeed<> and the like, in place of the editor's stand-in that speeds up and
+  // slows down on its own. A steady swing has no acceleration. While swinging with the mouse, the
+  // mouse sets both, as before. A click without a drag stops it.
+  var swingRange = document.getElementById('viewer_swing');
+  var drawSwingTrack = function () {
+    var at = (+swingRange.value) * 100 / 800;
+    swingRange.style.setProperty('--swing-track', 'linear-gradient(to right, #025192 ' + at + '%, #333 ' + at + '%)');
+  };
+  var editorSwingSpeed = window.get_swing_speed, editorSwingAccel = window.get_swing_accel;
+  window.get_swing_speed = function () { return IN_FRAME ? editorSwingSpeed() : +swingRange.value; };
+  window.get_swing_accel = function () { return IN_FRAME ? editorSwingAccel() : 0; };
+  clickResets(swingRange, function () { swingRange.value = 0; drawSwingTrack(); });
+  swingRange.addEventListener('input', drawSwingTrack);
+  drawSwingTrack();
   tilt.addEventListener('input', function () { drawTiltTrack(); if (!swinging) applyTilt(); });
   drawTiltTrack();
   // The button reads the clipboard; where the browser will not allow that, it says how to paste.

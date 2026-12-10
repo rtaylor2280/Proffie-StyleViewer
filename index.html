@@ -875,6 +875,38 @@ body.dark-mode .page-left #viewer_tilt::-moz-range-thumb {
 }
 body.dark-mode .page-left #viewer_tilt:hover,
 body.dark-mode .page-left #viewer_tilt:focus-visible { opacity: 1; }
+/* The swing slider: across the bottom right of the blade area, dim until hovered, like tilt. */
+body.dark-mode .page-left #viewer_swing {
+  position: absolute;
+  right: 18px;
+  top: 0;
+  width: 20%;
+  height: 6px;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 4px;
+  background: var(--swing-track, #333);
+  opacity: 0.25;
+  z-index: 1;
+}
+body.dark-mode .page-left #viewer_swing::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #025192;
+}
+body.dark-mode .page-left #viewer_swing::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #025192;
+}
+body.dark-mode .page-left #viewer_swing:hover,
+body.dark-mode .page-left #viewer_swing:focus-visible { opacity: 1; }
 body.dark-mode .page-left #viewer_paste:hover,
 body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
 /* Until the viewer has sorted out its controls, only the black page and the blade area show,
@@ -1712,6 +1744,7 @@ void main() {
           onclick='AddClickedEffect()'>
         </canvas>
         <input id="viewer_tilt" type="range" min="-90" max="90" step="1" value="0" title="Tilt the blade up or down. Click to level it again.">
+        <input id="viewer_swing" type="range" min="0" max="800" step="1" value="0" title="Swing the blade at a steady speed, faster to the right. Click to stop.">
         <div id="viewer_ignite" class="viewer-hidden">Click to ignite</div>
         <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
         <button

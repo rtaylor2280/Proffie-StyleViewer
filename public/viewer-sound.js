@@ -82,7 +82,7 @@ window.ViewerSound = (function () {
     opts = opts || {};
     var gain = ctx.createGain();
     gain.gain.value = opts.gain == null ? effGain : opts.gain;
-    gain.connect(master);
+    gain.connect(opts.dest || master);
     var node = { gain: gain, src: null, stopped: false };
     load(p).then(function (buf) {
       if (node.stopped) return;
@@ -120,11 +120,155 @@ window.ViewerSound = (function () {
     var humPath = pickFrom(['hum', 'humm']);
     if (!humPath) return;
     var delay = Math.max(0, (outMs || 0) - humStartMs);
-    hum = play(humPath, { loop: true, gain: 0, delay: delay });
+    hum = play(humPath, { loop: true, gain: 0, delay: delay, dest: humDuck });
     var t = ctx.currentTime + delay / 1000;
     hum.gain.gain.setValueAtTime(0, t);
     hum.gain.gain.linearRampToValueAtTime(humGain, t + Math.min(humStartMs, 500) / 1000);
   };
+
+  // ── Swings, ported from ProffieOS: SmoothSwing V2 (sound/smooth_swing_v2.h) for a font with
+  // swingl/swingh (or lswing/hswing) pairs, and the font player's accent swings and slashes
+  // (StartSwing in sound/hybrid_font.h) for a font with swng/swing/slsh. Driven every 20 ms by the
+  // page's swing speed (degrees a second) and acceleration: the swing slider, or the mouse.
+  // Settings come from the font's smoothsw.ini and config.ini, with ProffieOS's defaults.
+  var humDuck = ctx.createGain();
+  humDuck.connect(master);
+  var ss = {   // smooth_swing_config.h
+    SwingSensitivity: 450, MaximumHumDucking: 75, SwingSharpness: 1.75, SwingStrengthThreshold: 20,
+    Transition1Degrees: 45, Transition2Degrees: 160, Low2HighSeparationDegrees: 180,
+    High2LowSeparationDegrees: 180, MaxSwingVolume: 3, AccentSwingSpeedThreshold: 0,
+    AccentSlashAccelerationThreshold: 260,
+  };
+  var fc = {   // hybrid_font.h's swing settings
+    ProffieOSSwingSpeedThreshold: 250, ProffieOSSwingVolumeSharpness: 0.5, ProffieOSMaxSwingVolume: 2,
+    ProffieOSSwingOverlap: 0.5, ProffieOSSmoothSwingDucking: 0.2, ProffieOSSwingLowerThreshold: 200,
+    ProffieOSSlashAccelerationThreshold: 130,
+  };
+  // The files of a sound in number order, so swingl and swingh pair up by number.
+  var byNumber = function (list) {
+    var n = function (f) { var m = /(\d+)\.wav$/i.exec(f); return m ? +m[1] : 0; };
+    return (list || []).slice().sort(function (a, b) { return n(a) - n(b); });
+  };
+  var smoothPair = function () {
+    var l = choices(['swingl']), h = choices(['swingh']);
+    if (!l || !h) { l = choices(['lswing']); h = choices(['hswing']); }
+    return l && h ? { L: byNumber(l), H: byNumber(h) } : null;
+  };
+  // One of the two smooth swing players: a loop at a volume, and its place on the turn.
+  var mkData = function () { return { node: null, midpoint: 0, width: 0, separation: 0 }; };
+  var A = mkData(), B = mkData();
+  var setVol = function (d, v) {
+    if (d.node && !d.node.stopped) d.node.gain.gain.setTargetAtTime(Math.max(0, v) * effGain, ctx.currentTime, 0.02);
+  };
+  var begin = function (d) { return d.midpoint - d.width / 2; };
+  var end = function (d) { return d.midpoint + d.width / 2; };
+  var swingState = 'OFF', lastRandom = 0, swingOn = false;
+  var pickRandomSwing = function () {
+    var pair = smoothPair();
+    if (!pair || !swingOn || !hum) return;
+    var now = Date.now();
+    if (A.node && now - lastRandom < 1000) return;
+    lastRandom = now;
+    var i = Math.floor(Math.random() * Math.min(pair.L.length, pair.H.length));
+    stop(A.node, 0); stop(B.node, 0);
+    A.node = play(pair.L[i], { loop: true, gain: 0 });
+    B.node = play(pair.H[i], { loop: true, gain: 0 });
+    if (Math.random() < 0.5) { var c = A; A = B; B = c; }
+    A.separation = ss.Low2HighSeparationDegrees;
+    B.separation = ss.High2LowSeparationDegrees;
+    var t1 = Math.random() * 50 + 10;
+    A.midpoint = t1; A.width = ss.Transition1Degrees;
+    B.midpoint = t1 + A.separation; B.width = ss.Transition2Degrees;
+  };
+  var stopSwings = function (fadeMs) {
+    swingOn = false;
+    stop(A.node, fadeMs); stop(B.node, fadeMs); A.node = B.node = null;
+    stop(accent, fadeMs); accent = null; accentSwinging = false;
+    swingState = 'OFF';
+    humDuck.gain.setTargetAtTime(1, ctx.currentTime, 0.02);
+  };
+  // Accent swings and slashes (StartSwing): one at a time, the next allowed once the last has
+  // played ProffieOSSwingOverlap of its length; another only after the speed drops below the
+  // lower threshold.
+  var accent = null, accentStart = 0, accentLen = 0, accentSwinging = false;
+  var accentVolume = function (strength) {
+    return Math.pow(strength, fc.ProffieOSSwingVolumeSharpness) * fc.ProffieOSMaxSwingVolume;
+  };
+  var startSwing = function (speed, accel, swingThreshold, slashThreshold) {
+    var now = ctx.currentTime;
+    if (speed > swingThreshold) {
+      if (accent && accentLen && (now - accentStart) / accentLen >= fc.ProffieOSSwingOverlap) {
+        stop(accent, Math.max(0, accentLen - (now - accentStart)) * 1000); accent = null;
+      }
+      if (!accent && !accentSwinging) {
+        var slash = accel > slashThreshold && choices(['slsh']);
+        var p = slash ? pickFrom(['slsh']) : pickFrom(['swng', 'swing']);
+        if (p) {
+          accent = play(p, { gain: 0 });
+          accentStart = now;
+          accentLen = 0;
+          var mine = accent;
+          load(p).then(function (b) { if (accent === mine) accentLen = b.duration; });
+          var fx = window[slash ? 'EFFECT_ACCENT_SLASH' : 'EFFECT_ACCENT_SWING'];
+          if (typeof fx === 'number' && window.blade) blade.addEffect(fx, 0.0);
+        }
+        accentSwinging = true;
+      }
+      if (accent) setVol(accent, accentVolume(Math.min(1, speed / swingThreshold)));
+      return true;
+    }
+    if (speed <= fc.ProffieOSSwingLowerThreshold) {
+      accentSwinging = false;
+      accent = null;
+    }
+    return false;
+  };
+  var swingTick = function () {
+    var on = typeof STATE_ON !== 'undefined' && STATE_ON && hum && ctx.state === 'running';
+    if (!on) { if (swingOn || A.node || accent) stopSwings(200); return; }
+    if (!swingOn) { swingOn = true; pickRandomSwing(); }
+    var speed = Math.max(0, +(window.get_swing_speed ? get_swing_speed() : 0) || 0);
+    var accel = +(window.get_swing_accel ? get_swing_accel() : 0) || 0;
+    var dt = 0.02;
+    var humVolume = 1;
+    if (smoothPair()) {
+      // SmoothSwing V2 (SB_Motion).
+      if (swingState === 'OFF') {
+        if (!A.node || !B.node) pickRandomSwing();
+        if (speed >= ss.SwingStrengthThreshold) swingState = 'ON';
+      }
+      if (swingState === 'ON') {
+        if (ss.AccentSwingSpeedThreshold > 0 && choices(['swng', 'swing'])) {
+          startSwing(speed, accel, ss.AccentSwingSpeedThreshold, ss.AccentSlashAccelerationThreshold);
+        }
+        if (speed >= ss.SwingStrengthThreshold * 0.9) {
+          var strength = Math.min(1, speed / ss.SwingSensitivity);
+          A.midpoint -= speed * dt;
+          while (end(A) < 0) { B.midpoint = A.midpoint + A.separation; var c = A; A = B; B = c; }
+          var mixab = begin(A) < 0 ? Math.max(0, Math.min(1, -begin(A) / A.width)) : 0;
+          var mixhum = Math.pow(strength, ss.SwingSharpness);
+          humVolume = 1 - mixhum * ss.MaximumHumDucking / 100;
+          mixhum *= ss.MaxSwingVolume;
+          // SetSwingVolume: an accent playing ducks the smooth swing.
+          if (accent) mixhum -= mixhum * fc.ProffieOSSmoothSwingDucking * accentVolume(strength);
+          mixhum = Math.max(0, mixhum);
+          setVol(A, mixhum * mixab);
+          setVol(B, mixhum * (1 - mixab));
+        } else {
+          setVol(A, 0); setVol(B, 0);
+          swingState = 'OFF';
+          pickRandomSwing();
+        }
+      }
+    } else if (!(STATE_LOCKUP && choices(['lock', 'lockup']))) {
+      // A font without smooth swings: accent swings and slashes only, and the hum rises a little
+      // with the speed while none is playing (hybrid_font.h).
+      var swinging = startSwing(speed, accel, fc.ProffieOSSwingSpeedThreshold, fc.ProffieOSSlashAccelerationThreshold);
+      if (!swinging && !accentSwinging) humVolume = 0.99 + Math.max(0, Math.min(2.3, speed / 200));
+    }
+    humDuck.gain.setTargetAtTime(humVolume, ctx.currentTime, 0.02);
+  };
+  setInterval(swingTick, 20);
 
   var names = {};
   var onEffect = function (type) {
@@ -204,6 +348,11 @@ window.ViewerSound = (function () {
     if (v('humStart') != null) humStartMs = v('humStart');
     if (v('volHum') != null) humGain = Math.min(16, v('volHum')) / 16;
     if (v('volEff') != null) effGain = Math.min(16, v('volEff')) / 16;
+    Object.keys(fc).forEach(function (k) { if (v(k) != null) fc[k] = v(k); });
+  };
+  var readSmoothSwing = function (text) {
+    var v = function (k) { var m = new RegExp('^\\s*' + k + '\\s*=\\s*([\\d.]+)', 'mi').exec(text); return m ? +m[1] : null; };
+    Object.keys(ss).forEach(function (k) { if (v(k) != null) ss[k] = v(k); });
   };
 
   var ready = fetch(base + 'index.json')
@@ -215,7 +364,9 @@ window.ViewerSound = (function () {
       });
       Object.keys(SOUNDS).forEach(choose);
       var ini = (idx.files || []).find(function (p) { return /^config\.ini$/i.test(p); });
-      return ini ? fetch(base + ini).then(function (r) { return r.text(); }).then(readIni) : null;
+      var swi = (idx.files || []).find(function (p) { return /^smoothsw\.ini$/i.test(p); });
+      var text = function (f) { return fetch(base + f).then(function (r) { return r.text(); }); };
+      return Promise.all([ini ? text(ini).then(readIni) : null, swi ? text(swi).then(readSmoothSwing) : null]);
     })
     // The page ignites as it opens, before the font has loaded: a blade already lit gets its hum
     // now (sound the browser is still holding back plays from the first click).
@@ -256,6 +407,11 @@ window.ViewerSound = (function () {
         window.addEventListener('pointerdown', check, true);
         window.addEventListener('keydown', check, true);
       });
+    },
+    // The swing as it stands: which player each smooth swing uses and their volumes, for checks.
+    swing: function () {
+      var g = function (d) { return d.node && !d.node.stopped ? +d.node.gain.gain.value.toFixed(3) : null; };
+      return { state: swingState, A: g(A), B: g(B), hum: +humDuck.gain.value.toFixed(3), accent: !!accent, ss: ss, fc: fc };
     },
     // The file an effect last played (its path in the font), or null.
     played: function (key) { return playing[key] || null; },
