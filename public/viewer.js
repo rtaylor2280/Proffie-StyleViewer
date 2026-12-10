@@ -17,12 +17,18 @@
   }
   // The blade is shown lit: the page lights it as it opens, and every paste plays the ignition again.
   // The page opens with the blade off and lights it as Power does (the preon first, when Preon is
-  // on), once the font has loaded so its sounds play with it.
+  // on), once the font has loaded and the hilt is on screen, so the sounds and the picture start together.
   // With a font loaded and the browser holding sound back until a click, the blade waits, off,
   // with "Click to ignite" over it; that first click lights it and is not also taken as a press
   // of whatever it landed on.
+  // The hilt on screen: the first frame render.js draws with it, or 5 seconds, whichever is first.
+  var hiltShown = new Promise(function (done) {
+    if (window.viewerRenderReady) { done(); return; }
+    window.addEventListener('viewer-render-ready', function () { done(); }, { once: true });
+    setTimeout(done, 5000);
+  });
   var powerOn = function () {
-    ViewerSound.ready.then(function () {
+    Promise.all([ViewerSound.ready, hiltShown]).then(function () {
       if (!ViewerSound.held()) { if (!STATE_ON) ViewerPowerButton(); return; }
       var hint = document.getElementById('viewer_ignite');
       hint.classList.remove('viewer-hidden');

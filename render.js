@@ -632,5 +632,10 @@ function animate() {
   } else {
     renderer.render(scene, camera);
   }
+  // The first frame with the hilt drawn: the page can light the blade now (viewer.js).
+  if (hilt && !window.viewerRenderReady) {
+    window.viewerRenderReady = true;
+    window.dispatchEvent(new Event('viewer-render-ready'));
+  }
 }
 renderer.setAnimationLoop( animate );
