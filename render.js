@@ -13,7 +13,21 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera( 14, window.innerWidth / window.innerHeight, 0.1, 1000 );
-camera.position.set(0, 1.6, 0);
+// x: the saber's middle sits about 3 units right of the hilt's anchor, so the camera moves with it.
+camera.position.set(3, 1.6, 0);
+
+// Proffie Style Viewer: the saber fills the frame's width at any frame shape. The saber sits
+// 200 units in front of the camera and spans about SABER_SPAN units from hilt end to blade tip;
+// the vertical field of view is set so the visible width is that span over FRAME_FILL, leaving
+// a little margin for swings.
+const SABER_SPAN = 116;
+const FRAME_FILL = 0.92;
+function frameSaber(cam, aspect) {
+  const halfWidth = (SABER_SPAN / FRAME_FILL) / 2;
+  cam.fov = 2 * Math.atan(halfWidth / (200 * aspect)) * 180 / Math.PI;
+  cam.aspect = aspect;
+  cam.updateProjectionMatrix();
+}
 
 var CANVAS = document.getElementById("canvas_id");
 const renderer = new THREE.WebGLRenderer( { canvas: CANVAS } );
@@ -531,8 +545,7 @@ function animate() {
 
   if (resizeRendererToDisplaySize(renderer)) {
     const canvas = renderer.domElement;
-    camera.aspect = canvas.clientWidth / canvas.clientHeight;
-    camera.updateProjectionMatrix();
+    frameSaber(camera, canvas.clientWidth / canvas.clientHeight);
   }
 
   if (blade_texture) {

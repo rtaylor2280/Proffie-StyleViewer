@@ -1,0 +1,86 @@
+// Proffie Style Viewer: paste a blade style anywhere on the page, or press Paste style, and the
+// blade shows it. A style in the address (?S=) is shown when the page opens. The editor's own
+// text box (#style) stays on the page, hidden, because style_editor.js reads and writes it.
+(function () {
+  // The blade is shown lit: the page opens ignited, and every paste plays the ignition again.
+  var powerOn = function () { if (!STATE_ON) ClickPower(); };
+  var reignite = function () { if (STATE_ON) ClickPower(); ClickPower(); };
+  var show = function (s) {
+    s = (s || '').trim();
+    if (!s) return false;
+    FIND('style').value = s;
+    Run();
+    reignite();
+    return true;
+  };
+  // The blade area is as large as the window allows, keeping the editor's shape (about 4.3 to 1),
+  // so the blade fills it at any size: full width, unless the controls below would then fall
+  // off the bottom of the window, in which case the height decides.
+  var ASPECT = 1280 / 296;
+  var MIN_W = 480;
+  var fit = function () {
+    var c = FIND('canvas_id');
+    var left = c.getBoundingClientRect().left;
+    var availW = document.documentElement.clientWidth - 2 * left;
+    // Everything that is not the canvas: measured on the content, since the page's own height
+    // reads as the window's whenever the content is shorter than the window.
+    var table = c.closest('table');
+    var below = table.getBoundingClientRect().bottom + window.scrollY + left - c.offsetHeight;
+    var availH = window.innerHeight - below;
+    var w = availW, h = w / ASPECT;
+    if (h > availH && availH > 60) { h = availH; w = h * ASPECT; }
+    // Not smaller than this, however small the window: past it the page scrolls.
+    if (w < MIN_W) { w = MIN_W; h = w / ASPECT; }
+    w = Math.floor(w); h = Math.floor(h);
+    // Only the on-screen size: render.js resizes its drawing buffer and camera when it sees the
+    // buffer differ from this, and setting the buffer here would hide the change from it.
+    c.style.width = w + 'px'; c.style.height = h + 'px';
+  };
+  // Re-fit on any change of the window's size, however it was made, at most once a frame.
+  var queued = false;
+  var refit = function () {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(function () { queued = false; fit(); });
+  };
+  window.addEventListener('resize', refit);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', refit);
+  if (window.ResizeObserver) new ResizeObserver(refit).observe(document.documentElement);
+  // Backstop: some window resizes (a maximize, a snap) were seen not to re-fit in a real
+  // browser, so the size is also checked twice a second and re-fitted when it changed.
+  var lastW = 0, lastH = 0;
+  setInterval(function () {
+    if (window.innerWidth !== lastW || window.innerHeight !== lastH) {
+      lastW = window.innerWidth; lastH = window.innerHeight;
+      fit();
+    }
+  }, 500);
+  window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { fit(); powerOn(); }, 0); });
+  document.addEventListener('paste', function (e) {
+    // The Variant and Alt boxes take pasted numbers as usual.
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    if (show(e.clipboardData && e.clipboardData.getData('text'))) e.preventDefault();
+  });
+  // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
+  // no clash), later clicks clash or do the selected effect as before, and leaving the area
+  // turns them off again. The canvas calls these by name, so the editor's own are wrapped.
+  var swinging = false;
+  var editorMove = window.mouse_move, editorLeave = window.mouse_leave, editorClick = window.AddClickedEffect;
+  window.mouse_move = function (e) { if (swinging) editorMove(e); };
+  window.mouse_leave = function (e) { swinging = false; editorLeave(e); };
+  window.AddClickedEffect = function () {
+    if (!swinging) { swinging = true; return; }
+    editorClick();
+  };
+  // The button reads the clipboard; where the browser will not allow that, it says how to paste.
+  var btn = document.getElementById('viewer_paste');
+  btn.addEventListener('click', function () {
+    var err = FIND('error_message');
+    var ask = function () { err.innerHTML = 'Press Ctrl+V (Cmd+V on a Mac) to paste a style.'; };
+    if (!navigator.clipboard || !navigator.clipboard.readText) { ask(); return; }
+    navigator.clipboard.readText().then(function (s) {
+      if (!show(s)) err.innerHTML = 'The clipboard is empty. Copy a blade style first.';
+    }, ask);
+  });
+})();

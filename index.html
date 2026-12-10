@@ -74,7 +74,7 @@
 /* Box sizing helps keep buttons uniform in
 size when padding and margins may change */
 * {
-  font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   box-sizing: border-box;
 }
 
@@ -649,6 +649,23 @@ Add, Delete, Move Up, Move Down */
 }
 .overlay.show {
   display: block;
+}
+
+/* Proffie Style Viewer: the editing parts are hidden, and one line takes the style in. */
+.viewer-hidden {
+  display: none !important;
+}
+.viewer-credit {
+  margin-top: 10px;
+  font-size: 12px;
+  color: #888;
+}
+.viewer-credit a {
+  color: inherit;
+}
+/* The canvas area hugs the canvas, so Enlarge sits on its corner with the right column gone. */
+.canvas-container {
+  display: inline-block;
 }
 
 </style>
@@ -1460,7 +1477,7 @@ void main() {
           onclick='AddClickedEffect()'>
         </canvas>
         <button
-          id="ENLARGE"
+          id="ENLARGE" class="viewer-hidden"
           title="Click to toggle blade preview window size."
           style="position:absolute; bottom:10px; right:10px;">Enlarge</button>
       </div>
@@ -1551,17 +1568,23 @@ void main() {
             onclick="IncreaseAlt(1)" >
         </span>
       </span>
+      <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
       <br>
 
       <span id="error_message" class="error-message"></span>
 
-        <pre><textarea
+      <div class="viewer-credit">
+        Based on the <a href="https://github.com/profezzorn/ProffieOS-StyleEditor" target="_blank" rel="noopener">ProffieOS Style Editor</a> by profezzorn.
+        <a href="https://github.com/rtaylor2280/Proffie-StyleViewer" target="_blank" rel="noopener">Source</a> (GPL-3.0).
+      </div>
+
+        <pre class="viewer-hidden"><textarea
           rows=10 cols=80 id=style wrap="off" class="textbox"
           title="Style and value editing area. Edits in here are committed by clicking the Submit button below." >
         </textarea></pre>
 
-        <span>
-          <button 
+        <span class="viewer-hidden">
+          <button
             class="submit-button" title="Submit what is currently in the text box above."
             onclick="Run()">
             <i class="fa-solid fa-right-from-bracket"></i> Submit</button>
@@ -1666,12 +1689,12 @@ void main() {
             id="restore_defaults" onclick="ClickRestore()">Restore Defaults</button>
         </div>
     <br>
-    <div id=TABS>
+    <div id=TABS class="viewer-hidden">
       <div id=TABLINKS class=tab></div>
       <div id=TABBODIES class=tabcontainer></div>
     </div>
 
-    <div>
+    <div class="viewer-hidden">
       <font face="helvetica,arial" size=-1>
       This page has been accessed <accessed type=comma_grouped> times since
         <accessed since part=month type=string>
@@ -1684,7 +1707,7 @@ void main() {
       </font>
     </div>
 
-    <div class="footer-container">
+    <div class="footer-container viewer-hidden">
       <span class="footer-title">ProffieOS Style Editor</span>
       <span class="footer-links">
         <span class="other-sites">Other sites: </span>
@@ -1697,7 +1720,7 @@ void main() {
     </div>
 
     </td>
-    <td class="page-right">
+    <td class="page-right viewer-hidden">
       <div id="structured_view" class="structured-view">
         <span class="structured-view-label">Structured view, click to edit.</span>
         <div id="pp" class="pp"></div>
@@ -1706,5 +1729,6 @@ void main() {
     </tr>
   </table>
   <script src="style_editor.js"></script>
+  <script src="viewer.js"></script>
   </body>
 </html>
