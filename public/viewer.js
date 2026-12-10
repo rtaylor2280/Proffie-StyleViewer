@@ -162,6 +162,25 @@
     slider.classList.toggle('viewer-hidden', stepper);
     document.getElementById('VARIANT_MINUS').classList.toggle('viewer-hidden', !stepper);
     document.getElementById('VARIANT_PLUS').classList.toggle('viewer-hidden', !stepper);
+    // More Effects lists only the effects the style names (EFFECT_...); a group left empty hides,
+    // and with none at all the menu and Do Selected Effect hide together.
+    var menu = FIND('more_effects_menu'), any = false;
+    Array.prototype.forEach.call(menu.querySelectorAll('optgroup'), function (g) {
+      var shown = 0;
+      Array.prototype.forEach.call(g.querySelectorAll('option'), function (o) {
+        var name = 'EFFECT_' + o.text;
+        var used = new RegExp('\\b' + name + '\\b').test(code);
+        o.hidden = !used;
+        if (used) shown++;
+      });
+      g.hidden = !shown;
+      if (shown) any = true;
+    });
+    if (menu.selectedOptions[0] && menu.selectedOptions[0].hidden) {
+      menu.value = '';
+      menu.dispatchEvent(new Event('change'));
+    }
+    menu.closest('.more-menu-container').classList.toggle('viewer-hidden', !any);
     var h = wheel ? baseHue(code) : null;
     slider.classList.toggle('hue-track', h !== null);
     if (h !== null) {
@@ -170,7 +189,12 @@
       slider.style.setProperty('--hue-track', 'linear-gradient(to right,' + stops.join(',') + ')');
     }
   };
-  var resetVarAlt = function () { updateVariantValue(0); FIND('ALT').value = 0; };
+  var resetVarAlt = function () {
+    updateVariantValue(0);
+    FIND('ALT').value = 0;
+    var menu = FIND('more_effects_menu');
+    if (menu.value !== '') { menu.value = ''; menu.dispatchEvent(new Event('change')); }
+  };
   var editorRun = window.Run;
   window.Run = function () { var r = editorRun.apply(this, arguments); fitControls(); return r; };
   // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
