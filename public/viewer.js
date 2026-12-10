@@ -6,19 +6,109 @@
   var powerOn = function () { if (!STATE_ON) ClickPower(); };
   var reignite = function () { if (STATE_ON) ClickPower(); ClickPower(); };
   var show = function (s) {
-    s = (s || '').trim();
+    s = expandHelpers((s || '').trim());
     if (!s) return false;
     FIND('style').value = s;
     resetVarAlt();
     Run();
     reignite();
+    var err = FIND('error_message');
+    var unknown = /^Unknown identifier: (\w+)/.exec(err.textContent || '');
+    if (unknown) {
+      err.textContent = 'Unknown identifier: ' + unknown[1] + '. If it is a helper from a style ' +
+        'library, paste its using line along with the style.';
+    }
     return true;
   };
+  // Helpers pasted with a style: "using NAME = ...;" and "template<class C = White> using
+  // NAME = ...;" lines are taken out of the text, and each use of NAME in the style is written
+  // out in full, with its template arguments or their defaults, as the compiler would. A helper
+  // may use another.
+  function splitArgs(text) {
+    var args = [], depth = 0, start = 0;
+    for (var i = 0; i < text.length; i++) {
+      var c = text[i];
+      if (c === '<' || c === '(') depth++;
+      else if (c === '>' || c === ')') depth--;
+      else if (c === ',' && depth === 0) { args.push(text.slice(start, i).trim()); start = i + 1; }
+    }
+    var last = text.slice(start).trim();
+    if (last || args.length) args.push(last);
+    return args;
+  }
+  // The index just past the '>' that closes the '<' at open.
+  function closeOf(text, open) {
+    for (var i = open, depth = 0; i < text.length; i++) {
+      if (text[i] === '<') depth++;
+      else if (text[i] === '>' && --depth === 0) return i + 1;
+    }
+    return -1;
+  }
+  function expandHelpers(text) {
+    if (!/\busing\s+\w+\s*=/.test(text)) return text;
+    var src = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    var helpers = {}, cuts = [], re = /\busing\s+(\w+)\s*=/g, m;
+    while ((m = re.exec(src))) {
+      var end = src.indexOf(';', re.lastIndex);
+      if (end < 0) break;
+      var h = { body: src.slice(re.lastIndex, end).trim(), params: [] };
+      var from = m.index;
+      var before = src.slice(0, m.index).replace(/\s+$/, '');
+      if (before.charAt(before.length - 1) === '>') {
+        for (var i = before.length - 1, depth = 0; i >= 0; i--) {
+          if (before[i] === '>') depth++;
+          else if (before[i] === '<' && --depth === 0) break;
+        }
+        var head = before.slice(0, i).replace(/\s+$/, '');
+        if (/\btemplate$/.test(head)) {
+          from = head.length - 'template'.length;
+          splitArgs(before.slice(i + 1, before.length - 1)).forEach(function (p) {
+            var eq = p.indexOf('=');
+            var name = (eq < 0 ? p : p.slice(0, eq)).trim().split(/\s+/).pop();
+            h.params.push({ name: name, def: eq < 0 ? '' : p.slice(eq + 1).trim() });
+          });
+        }
+      }
+      helpers[m[1]] = h;
+      cuts.push([from, end + 1]);
+      re.lastIndex = end + 1;
+    }
+    for (var c = cuts.length - 1; c >= 0; c--) src = src.slice(0, cuts[c][0]) + src.slice(cuts[c][1]);
+    var names = Object.keys(helpers);
+    for (var pass = 0; pass < 30; pass++) {
+      var changed = false;
+      names.forEach(function (name) {
+        var h = helpers[name], out = '', at = 0, r = new RegExp('\\b' + name + '\\b', 'g'), hit;
+        while ((hit = r.exec(src))) {
+          var stop = r.lastIndex, args = [];
+          var next = src.slice(stop).match(/^\s*</);
+          if (next && h.params.length) {
+            var open = stop + next[0].length - 1, close = closeOf(src, open);
+            if (close < 0) continue;
+            args = splitArgs(src.slice(open + 1, close - 1));
+            stop = close;
+          }
+          var body = h.body;
+          h.params.forEach(function (p, k) {
+            var v = args[k] ? args[k] : p.def;
+            body = body.replace(new RegExp('\\b' + p.name + '\\b', 'g'), v);
+          });
+          out += src.slice(at, hit.index) + body;
+          at = stop;
+          r.lastIndex = stop;
+          changed = true;
+        }
+        src = out + src.slice(at);
+      });
+      if (!changed) break;
+    }
+    return src.trim();
+  }
   // The blade area is as large as the window allows, keeping a 3 to 1 shape (taller than the
   // editor's 4.3 to 1, for room above and below a swung blade),
   // so the blade fills it at any size: full width, unless the controls below would then fall
   // off the bottom of the window, in which case the height decides.
-  var ASPECT = 3;
+  var ASPECT = 2.4;
   var MIN_W = 480;
   var fit = function () {
     var c = FIND('canvas_id');
@@ -174,8 +264,46 @@
     LOCKUP_LIGHTNING_BLOCK: /LOCKUP_LIGHTNING_BLOCK\b|LightningBlockL\b/,
   };
   var PLAYED_ELSEWHERE = ['CLASH', 'STAB', 'BLAST', 'FORCE', 'BOOT', 'NEWFONT', 'PREON', 'IGNITION',
-    'RETRACTION', 'LOCKUP_BEGIN', 'LOCKUP_END', 'DRAG_BEGIN', 'DRAG_END'];
-  var EFFECT_WHEN = { POWERSAVE: 'on', VOLUME_LEVEL: 'off', POSTOFF: 'off' };
+    'RETRACTION', 'LOCKUP_BEGIN', 'LOCKUP_END', 'DRAG_BEGIN', 'DRAG_END', 'FAST_ON', 'FAST_OFF',
+    'INTERACTIVE_PREON', 'ON', 'OFF'];
+  // When Fett263's prop (saber_fett263_buttons.h) fires each effect: twists with a button held
+  // fire USER1-4 lit and USER5-8 off; battery and volume levels, and a clash, while off.
+  var EFFECT_WHEN = {
+    USER1: 'on', USER2: 'on', USER3: 'on', USER4: 'on',
+    USER5: 'off', USER6: 'off', USER7: 'off', USER8: 'off',
+    POWERSAVE: 'on', QUOTE: 'on', NEXT_QUOTE: 'on', INTERACTIVE_BLAST: 'on',
+    BEGIN_BATTLE_MODE: 'on', END_BATTLE_MODE: 'on', BEGIN_AUTO_BLAST: 'on', END_AUTO_BLAST: 'on',
+    BATTERY_LEVEL: 'off', VOLUME_LEVEL: 'off', OFF_CLASH: 'off', POSTOFF: 'off',
+  };
+  // Effects the style fires itself (TrDoEffect<TRANSITION, EFFECT, ...>, any variant) get no
+  // button, since the style plays them when whatever fires them happens; unless the prop fires
+  // them too.
+  var styleFired = function (code) {
+    var out = {}, re = /\bTrDoEffect\w*\s*</g, m;
+    while ((m = re.exec(code))) {
+      var i = m.index + m[0].length, depth = 1, args = [], start = i;
+      for (; i < code.length && depth > 0; i++) {
+        var c = code[i];
+        if (c === '<') depth++;
+        else if (c === '>') { if (--depth === 0) args.push(code.slice(start, i)); }
+        else if (c === ',' && depth === 1) { args.push(code.slice(start, i)); start = i + 1; }
+      }
+      var arg = (args[1] || '').trim();
+      if (/^EFFECT_[A-Z0-9_]+$/.test(arg)) out[arg.slice(7)] = true;
+    }
+    return out;
+  };
+  // Volume and battery level: a level set with a slider, in place of the editor's stand-ins that
+  // cycle on their own. Their buttons open the slider and play the effect, which plays again as
+  // the slider moves.
+  var LEVELS = {
+    VOLUME_LEVEL: { name: 'Volume', value: 100, cls: VolumeLevelClass },
+    BATTERY_LEVEL: { name: 'Battery', value: 75, cls: BatteryLevelClass },
+  };
+  Object.keys(LEVELS).forEach(function (k) {
+    var lv = LEVELS[k];
+    lv.cls.prototype.getInteger = function () { return Math.min(32768, Math.round(lv.value * 327.68)); };
+  });
   var effectsBox = document.getElementById('viewer_effects');
   var extraButtons = [];
   var LABELS = { POWERSAVE: 'Power Save', POSTOFF: 'Post Off' };
@@ -186,17 +314,47 @@
   var buildEffectButtons = function (code) {
     effectsBox.innerHTML = '';
     extraButtons = [];
-    var seen = {};
+    var seen = {}, fired = styleFired(code);
     (code.match(/\bEFFECT_[A-Z0-9_]+\b/g) || []).forEach(function (full) {
       var name = full.slice(7);
       if (seen[name] || PLAYED_ELSEWHERE.indexOf(name) >= 0 || window[full] === undefined) return;
       seen[name] = true;
+      if (fired[name] && !EFFECT_WHEN[name]) return;
+      var play = function () { blade.addEffect(window[full], 0.0); };
       var b = document.createElement('button');
       b.textContent = label(name);
-      b.title = 'Plays ' + full + '.';
-      b.addEventListener('click', function () { blade.addEffect(window[full], 0.0); });
       effectsBox.appendChild(b);
-      extraButtons.push({ el: b, when: EFFECT_WHEN[name] || 'any' });
+      var x = { el: b, when: EFFECT_WHEN[name] || 'any' };
+      var lv = LEVELS[name];
+      if (lv) {
+        b.textContent = lv.name;
+        b.title = 'Shows the ' + lv.name.toLowerCase() + ' level: the slider sets it and the blade shows it. Click again to hide the slider.';
+        var box = document.createElement('span');
+        box.className = 'viewer-level viewer-hidden';
+        var range = document.createElement('input');
+        range.type = 'range'; range.min = 0; range.max = 100; range.value = lv.value;
+        range.className = 'variant-slider';
+        var pct = document.createElement('span');
+        pct.className = 'variant-label';
+        pct.textContent = lv.value + '%';
+        range.addEventListener('input', function () {
+          lv.value = +range.value;
+          pct.textContent = lv.value + '%';
+          play();
+        });
+        box.appendChild(range); box.appendChild(pct);
+        effectsBox.appendChild(box);
+        x.setOpen = function (open) {
+          x.open = open;
+          b.classList.toggle('button-latched', open);
+          box.classList.toggle('viewer-hidden', !open);
+        };
+        b.addEventListener('click', function () { x.setOpen(!x.open); if (x.open) play(); });
+      } else {
+        b.title = 'Plays ' + full + '.';
+        b.addEventListener('click', play);
+      }
+      extraButtons.push(x);
     });
   };
   var fits = function (when) { return when === 'any' || (when === 'on') === !!STATE_ON; };
@@ -207,7 +365,11 @@
     lockupButtons.forEach(function (b) {
       b.classList.toggle('viewer-hidden', !LOCKUP_USES[b.dataset.lockup].test(styleCode) || !STATE_ON);
     });
-    extraButtons.forEach(function (x) { x.el.classList.toggle('viewer-hidden', !fits(x.when)); });
+    extraButtons.forEach(function (x) {
+      x.el.classList.toggle('viewer-hidden', !fits(x.when));
+      if (x.setOpen && !fits(x.when)) x.setOpen(false);
+    });
+    showColor();
   };
   // Color change: a button that shows the Color slider (or Variant stepper) while lit.
   var colorBtn = document.getElementById('viewer_color_btn');
@@ -216,13 +378,17 @@
     colorOpen = open;
     colorBtn.classList.toggle('button-latched', open);
   };
-  colorBtn.addEventListener('click', function () {
-    setColorOpen(!colorOpen);
+  // Color change happens while lit, as in Fett263's prop: the button shows only then, and the
+  // slider closes when the blade goes off.
+  var showColor = function () {
+    if (!STATE_ON && colorOpen) setColorOpen(false);
+    colorBtn.classList.toggle('viewer-hidden', !(colorUsable && STATE_ON));
     var show = colorUsable && colorOpen;
     document.getElementById('viewer_var').classList.toggle('viewer-hidden', !show);
     var altShown = !document.getElementById('viewer_alt').classList.contains('viewer-hidden');
     document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !show && !altShown);
-  });
+  };
+  colorBtn.addEventListener('click', function () { setColorOpen(!colorOpen); showColor(); });
   var fitControls = function () {
     var code = (FIND('style').value || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     var wheel = /RotateColorsX\s*<\s*Variation\b/.test(code);
@@ -236,11 +402,8 @@
     var stepper = list && !wheel;
     // Color change is a button; the slider (or stepper) shows only while it is lit.
     colorUsable = usesVar;
-    colorBtn.classList.toggle('viewer-hidden', !usesVar);
     if (!usesVar) setColorOpen(false);
-    document.getElementById('viewer_var').classList.toggle('viewer-hidden', !(usesVar && colorOpen));
     document.getElementById('viewer_alt').classList.toggle('viewer-hidden', !usesAlt);
-    document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !(usesVar && colorOpen) && !usesAlt);
     slider.classList.toggle('viewer-hidden', stepper);
     document.getElementById('VARIANT_MINUS').classList.toggle('viewer-hidden', !stepper);
     document.getElementById('VARIANT_PLUS').classList.toggle('viewer-hidden', !stepper);
@@ -324,16 +487,58 @@
   var setSwinging = function (on) {
     swinging = on;
     FIND('canvas_id').title = on
-      ? 'Move the mouse to swing. Click to clash, or to do the selected effect. Move off the blade to stop.'
+      ? 'Move the mouse to swing. Click to clash. Move off the blade to stop.'
       : 'Click to swing the blade with your mouse.';
   };
   window.mouse_move = function (e) { if (swinging) editorMove(e); };
-  window.mouse_leave = function (e) { setSwinging(false); editorLeave(e); };
+  window.mouse_leave = function (e) { setSwinging(false); editorLeave(e); applyTilt(); };
   window.AddClickedEffect = function () {
     if (!swinging) { setSwinging(true); return; }
     editorClick();
   };
   window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { setSwinging(false); }, 0); });
+  // Tilt: the slider at the left of the blade area angles the blade up or down, from straight
+  // down (-90) to straight up (90). The blade turns about its middle and shrinks as it tilts, so
+  // it stays inside the area, and BladeAngle<> reads the same angle. A click without a drag sets
+  // it level again. Swinging with the mouse leaves it at the tilt afterwards.
+  var tilt = document.getElementById('viewer_tilt');
+  var tiltRad = function () { return (+tilt.value) * Math.PI / 180; };
+  // The track is filled from level (the middle) to the thumb, up or down.
+  var drawTiltTrack = function () {
+    var at = 50 + (+tilt.value) * 50 / 90, lo = Math.min(50, at), hi = Math.max(50, at);
+    tilt.style.setProperty('--tilt-track', 'linear-gradient(to top, #333 ' + lo + '%, #025192 ' + lo +
+      '%, #025192 ' + hi + '%, #333 ' + hi + '%)');
+  };
+  var applyTilt = function () {
+    drawTiltTrack();
+    var a = tiltRad(), c = FIND('canvas_id');
+    // The blade's height on screen at a tilt, kept within 75% of the area's height for the glow.
+    var room = 0.75 * (c.clientWidth ? c.clientHeight / c.clientWidth : 1 / ASPECT);
+    var sin = Math.abs(Math.sin(a));
+    var k = sin > room ? room / sin : 1;
+    var scale = Matrix.fromValues(k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, 0, 0, 0, 1);
+    MOVE_MATRIX = Matrix.mkxrot(a).mult(scale);
+  };
+  var bladeAngleRun = BladeAngleXClass.prototype.run;
+  BladeAngleXClass.prototype.run = function (blade) {
+    if (IN_FRAME) return bladeAngleRun.call(this, blade);
+    var keep = BLADE_ANGLE;
+    IN_FRAME = true; BLADE_ANGLE = tiltRad();
+    try { return bladeAngleRun.call(this, blade); } finally { IN_FRAME = false; BLADE_ANGLE = keep; }
+  };
+  var tiltDrag = null;
+  tilt.addEventListener('pointerdown', function (e) { tiltDrag = { y: e.clientY, moved: false }; });
+  tilt.addEventListener('pointermove', function (e) {
+    if (tiltDrag && Math.abs(e.clientY - tiltDrag.y) > 3) tiltDrag.moved = true;
+  });
+  tilt.addEventListener('pointerup', function () {
+    if (tiltDrag && !tiltDrag.moved) { tilt.value = 0; applyTilt(); }
+    tiltDrag = null;
+  });
+  tilt.addEventListener('input', function () { drawTiltTrack(); if (!swinging) applyTilt(); });
+  drawTiltTrack();
+  tilt.addEventListener('dblclick', function () { tilt.value = 0; applyTilt(); });
+  window.addEventListener('resize', function () { if (!swinging) applyTilt(); });
   // The button reads the clipboard; where the browser will not allow that, it says how to paste.
   var btn = document.getElementById('viewer_paste');
   btn.addEventListener('click', function () {

@@ -735,6 +735,8 @@ body.dark-mode .page-left #ALT_MINUS,
 body.dark-mode .page-left #ALT_PLUS { padding: 0 8px; margin: 0; }
 /* Variant and Alt show only when the style uses them (viewer.js). */
 .page-left .viewer-effects { display: contents; }
+.page-left .viewer-level { display: inline-flex; align-items: center; gap: 6px; margin: 0 8px 6px 0; vertical-align: middle; }
+.page-left .viewer-level.viewer-hidden { display: none; }
 .page-left .viewer-var,
 .page-left .viewer-alt { display: inline-flex; align-items: center; gap: 6px; }
 body.dark-mode .page-left #VARIANT_MINUS,
@@ -771,6 +773,41 @@ body.dark-mode .page-left #viewer_paste {
   opacity: 0.25;
   z-index: 1;
 }
+/* The tilt slider: upright at the left of the blade area, dim until hovered. */
+body.dark-mode .page-left #viewer_tilt {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-lr;
+  direction: rtl;
+  height: 60%;
+  width: 6px;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 4px;
+  background: var(--tilt-track, #333);
+  opacity: 0.25;
+  z-index: 1;
+}
+body.dark-mode .page-left #viewer_tilt::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #025192;
+}
+body.dark-mode .page-left #viewer_tilt::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #025192;
+}
+body.dark-mode .page-left #viewer_tilt:hover,
+body.dark-mode .page-left #viewer_tilt:focus-visible { opacity: 1; }
 body.dark-mode .page-left #viewer_paste:hover,
 body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
@@ -1598,6 +1635,7 @@ void main() {
           onmousemove='mouse_move(event)' onmouseleave='mouse_leave(event)'
           onclick='AddClickedEffect()'>
         </canvas>
+        <input id="viewer_tilt" type="range" min="-90" max="90" step="1" value="0" title="Tilt the blade up or down. Click to level it again.">
         <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
         <button
           id="ENLARGE" class="viewer-hidden"
