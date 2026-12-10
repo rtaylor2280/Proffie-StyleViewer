@@ -655,6 +655,30 @@ Add, Delete, Move Up, Move Down */
 .viewer-hidden {
   display: none !important;
 }
+/* JMT Blue (#025192) in place of the editor's steelblue and dodgerblue. */
+.dark-mode .page-left .button-latched,
+.dark-mode .page-left .button-latched:hover,
+.dark-mode .variant-alt-container,
+.dark-mode button:active,
+.dark-mode input[type="button"]:active,
+button:active,
+input[type="button"]:active {
+  background-color: #025192;
+}
+select:hover,
+button:hover,
+input[type="button"]:hover {
+  box-shadow: 0 0 2px 1px #025192;
+}
+/* The slider's handle sits on the JMT Blue panel, so it carries a white ring. */
+.variant-slider::-webkit-slider-thumb {
+  background: #025192;
+  box-shadow: 0 0 0 2px #fff;
+}
+.variant-slider::-moz-range-thumb {
+  background: #025192;
+  box-shadow: 0 0 0 2px #fff;
+}
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
@@ -1487,6 +1511,9 @@ void main() {
       </div>
       <br>
       <button
+        title="When lit, Power plays the preon (EFFECT_PREON) first and ignites half a second later, as a font with preon sounds does. Click to turn it off or on."
+        id="viewer_preon" class="button-latched">Preon</button>
+      <button
         id="POWER_BUTTON" 
         title="Turn the blade On and Off. Simulates ignition and retraction events on the blade."
         onclick="ViewerPowerButton()">Power</button>
@@ -1508,9 +1535,6 @@ void main() {
       <button
         title="Simulates changing presets. Triggers style code using EFFECT_NEWFONT."
         onclick="AddNewfont()">NewFont</button>
-      <button
-        title="When lit, Power plays the preon (EFFECT_PREON) first and ignites half a second later, as a font with preon sounds does. Click to turn it off or on."
-        id="viewer_preon" class="button-latched">Preon</button>
 
       <button class="viewer-lockup" data-lockup="LOCKUP_NORMAL" title="Hold a lockup. Click again to end it.">Lockup</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_DRAG" title="Hold a drag. Click again to end it.">Drag</button>
