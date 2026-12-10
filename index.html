@@ -761,6 +761,17 @@ body.dark-mode .page-left .variant-slider.hue-track::-moz-range-thumb {
   background: #fff;
   border: 2px solid #111;
 }
+/* Paste style sits over the blade's top-left corner, dim until the mouse is over it. */
+body.dark-mode .page-left #viewer_paste {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  margin: 0;
+  opacity: 0.25;
+  z-index: 1;
+}
+body.dark-mode .page-left #viewer_paste:hover,
+body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
@@ -1586,6 +1597,7 @@ void main() {
           onmousemove='mouse_move(event)' onmouseleave='mouse_leave(event)'
           onclick='AddClickedEffect()'>
         </canvas>
+        <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
         <button
           id="ENLARGE" class="viewer-hidden"
           title="Click to toggle blade preview window size."
@@ -1686,7 +1698,6 @@ void main() {
         </span>
         </span>
       </span>
-      <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
       <br>
 
       <span id="error_message" class="error-message"></span>
