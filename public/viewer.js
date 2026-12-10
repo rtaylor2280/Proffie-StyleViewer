@@ -155,6 +155,10 @@
     var list = /\b(?:Color|Tr|Int)Select\s*<\s*Variation\b/.test(code);
     var usesVar = wheel || list || /\bVariation\b/.test(code);
     var usesAlt = /\bAltF\b|\bSyncAltToVariance/.test(code);
+    // An argument style with no Variation gets the Color slider on its base color instead.
+    argMode = !usesVar && /\bRgbArg\s*<\s*BASE_COLOR_ARG\b/.test(code);
+    if (argMode) { usesVar = true; wheel = true; }
+    document.querySelector('#viewer_var .variant-label').textContent = (list && !wheel) ? 'Variant' : 'Color';
     var stepper = list && !wheel;
     document.getElementById('viewer_var').classList.toggle('viewer-hidden', !usesVar);
     document.getElementById('viewer_alt').classList.toggle('viewer-hidden', !usesAlt);
@@ -181,15 +185,64 @@
       menu.dispatchEvent(new Event('change'));
     }
     menu.closest('.more-menu-container').classList.toggle('viewer-hidden', !any);
-    var h = wheel ? baseHue(code) : null;
-    slider.classList.toggle('hue-track', h !== null);
-    if (h !== null) {
+    var drawTrack = function (h) {
+      slider.classList.toggle('hue-track', h !== null);
+      if (h === null) return;
       var stops = [];
       for (var i = 0; i <= 6; i++) stops.push('hsl(' + Math.round(h + i * 60) + ',100%,50%)');
       slider.style.setProperty('--hue-track', 'linear-gradient(to right,' + stops.join(',') + ')');
+    };
+    if (argMode) {
+      // The default is known once the editor has drawn a frame with this style.
+      // Tried every 100 ms until the frame has run, for up to 1.5 s.
+      drawTrack(null);
+      var tries = 0;
+      var waitForDefault = function () {
+        var d = baseDefault();
+        if (d) { drawTrack(hueOf(d[0], d[1], d[2])); return; }
+        if (++tries < 15) setTimeout(waitForDefault, 100);
+      };
+      setTimeout(waitForDefault, 100);
+    } else {
+      drawTrack(wheel ? baseHue(code) : null);
     }
   };
+  // Color for an argument style (RgbArg<BASE_COLOR_ARG, ...> with no Variation): the slider turns
+  // the style's own default base color around the wheel and sets BASE_COLOR_ARG to the result, as
+  // a preset's color string would. The turn is ProffieOS's Color16::rotate, ported exactly
+  // (common/color.h): 0-32768 on the slider is one full turn, 98304 rotate units.
+  var argMode = false;
+  var f16 = function (n, C, MAX) {
+    var k = n % 98304;
+    return MAX - Math.trunc(C * Math.max(0, Math.min(Math.min(k, 65536 - k), 16384)) / 16384);
+  };
+  var rotate16 = function (r, g, b, angle) {
+    if (!angle) return [r, g, b];
+    var MAX = Math.max(r, g, b), MIN = Math.min(r, g, b), C = MAX - MIN, H;
+    if (!C) return [r, g, b];
+    if (r === MAX) H = Math.trunc(16384 * (g - b) / C);
+    else if (g === MAX) H = Math.trunc(16384 * (b - r) / C) + 16384 * 2;
+    else H = Math.trunc(16384 * (r - g) / C) + 16384 * 4;
+    H += angle;
+    return [f16(5 * 16384 + H, C, MAX), f16(3 * 16384 + H, C, MAX), f16(1 * 16384 + H, C, MAX)];
+  };
+  var baseDefault = function () {
+    var d = default_arguments[BASE_COLOR_ARG + 2];
+    if (!d) return null;
+    var v = String(d).split(',').map(function (x) { return parseInt(x, 10); });
+    return v.length === 3 && v.every(function (x) { return x >= 0; }) ? v : null;
+  };
+  var applyArgColor = function () {
+    if (!argMode) return;
+    var d = baseDefault();
+    if (!d) return;
+    setARG(BASE_COLOR_ARG, rotate16(d[0], d[1], d[2], (Variant() & 0x7fff) * 3).join(','));
+  };
+  var editorUpdateVariant = window.updateVariantValue;
+  window.updateVariantValue = function (v) { editorUpdateVariant(v); applyArgColor(); };
   var resetVarAlt = function () {
+    window.ARGUMENTS = ['builtin', '0', '1'];
+    window.default_arguments = [];
     updateVariantValue(0);
     FIND('ALT').value = 0;
     var menu = FIND('more_effects_menu');
