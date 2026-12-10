@@ -877,6 +877,10 @@ body.dark-mode .page-left #viewer_tilt:hover,
 body.dark-mode .page-left #viewer_tilt:focus-visible { opacity: 1; }
 body.dark-mode .page-left #viewer_paste:hover,
 body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
+/* Until the viewer has sorted out its controls, only the black page and the blade area show,
+   not the editor's own controls for a frame. */
+html { background: #000; }
+body.viewer-loading .page-left *:not(canvas):not(.canvas-container) { visibility: hidden; }
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
@@ -1690,7 +1694,7 @@ void main() {
 
 </head>
 
-<body>
+<body class="dark-mode viewer-loading">
   <script type="module" src="render.js"></script>
 
   <table>

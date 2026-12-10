@@ -210,6 +210,8 @@
   // Always the editor's dark look (buttons, text), on a black page; not saved as a setting.
   window.addEventListener('DOMContentLoaded', function () {
     setTimeout(function () { document.body.classList.add('dark-mode'); fit(); powerOn(); }, 0);
+    // In case the style never runs (an error on the first one), the controls still show.
+    setTimeout(function () { document.body.classList.remove('viewer-loading'); }, 2000);
   });
   document.addEventListener('paste', function (e) {
     // The Variant and Alt boxes take pasted numbers as usual.
@@ -607,6 +609,7 @@
     } else {
       drawTrack(wheel ? baseHue(code) : null);
     }
+    document.body.classList.remove('viewer-loading');
   };
   // Color for an argument style (RgbArg<BASE_COLOR_ARG, ...> with no Variation): the slider turns
   // the style's own default base color around the wheel and sets BASE_COLOR_ARG to the result, as
