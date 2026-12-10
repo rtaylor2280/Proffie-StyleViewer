@@ -65,6 +65,29 @@
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
     if (show(e.clipboardData && e.clipboardData.getData('text'))) e.preventDefault();
   });
+  // Lockups are toggle buttons in place of the editor's menu, which stays hidden and still does
+  // the work: a button sets the menu and calls OnLockupChange as picking from it would. One is
+  // lit at a time; clicking the lit one ends the lockup. Power, which ends a lockup in the
+  // editor, unlights them.
+  var lockupButtons = Array.prototype.slice.call(document.querySelectorAll('.viewer-lockup'));
+  var showLockup = function () {
+    lockupButtons.forEach(function (b) {
+      b.classList.toggle('button-latched', !!STATE_LOCKUP && STATE_LOCKUP === window[b.dataset.lockup]);
+    });
+  };
+  lockupButtons.forEach(function (b) {
+    b.addEventListener('click', function () {
+      FIND('LOCKUP').value = STATE_LOCKUP === window[b.dataset.lockup] ? 'LOCKUP_NONE' : b.dataset.lockup;
+      OnLockupChange();
+      showLockup();
+    });
+  });
+  var editorPower = window.ClickPower;
+  window.ClickPower = function () {
+    editorPower();
+    FIND('LOCKUP').value = 'LOCKUP_NONE';
+    showLockup();
+  };
   // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
   // no clash), later clicks clash or do the selected effect as before, and leaving the area
   // turns them off again. The canvas calls these by name, so the editor's own are wrapped.

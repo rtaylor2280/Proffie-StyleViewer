@@ -1512,7 +1512,11 @@ void main() {
         title="Simulates &quot;pre-ignition&quot;; pressing the power button when there are preon.wav files available in the current font. Triggers style code using EFFECT_PREON."
         onclick="AddPreon()">Preon</button>
 
-      <select
+      <button class="viewer-lockup" data-lockup="LOCKUP_NORMAL" title="Hold a lockup. Click again to end it.">Lockup</button>
+      <button class="viewer-lockup" data-lockup="LOCKUP_DRAG" title="Hold a drag. Click again to end it.">Drag</button>
+      <button class="viewer-lockup" data-lockup="LOCKUP_MELT" title="Hold a melt. Click again to end it.">Melt</button>
+      <button class="viewer-lockup" data-lockup="LOCKUP_LIGHTNING_BLOCK" title="Hold a lightning block. Click again to end it.">Lightning Block</button>
+      <select class="viewer-hidden"
         id="LOCKUP" name="lockup"
         title="Choose a Lockup Type to begin lockup effect. Choose &quot;No Lockup&quot; to end lockup."
         onchange="OnLockupChange()" >
