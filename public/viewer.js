@@ -114,12 +114,21 @@
   // turns them off again. The canvas calls these by name, so the editor's own are wrapped.
   var swinging = false;
   var editorMove = window.mouse_move, editorLeave = window.mouse_leave, editorClick = window.AddClickedEffect;
+  // The blade area's tooltip says what a click does now (the editor's own describes hover swings
+  // and a settings panel the viewer does not have).
+  var setSwinging = function (on) {
+    swinging = on;
+    FIND('canvas_id').title = on
+      ? 'Move the mouse to swing. Click to clash, or to do the selected effect. Move off the blade to stop.'
+      : 'Click to swing the blade with your mouse.';
+  };
   window.mouse_move = function (e) { if (swinging) editorMove(e); };
-  window.mouse_leave = function (e) { swinging = false; editorLeave(e); };
+  window.mouse_leave = function (e) { setSwinging(false); editorLeave(e); };
   window.AddClickedEffect = function () {
-    if (!swinging) { swinging = true; return; }
+    if (!swinging) { setSwinging(true); return; }
     editorClick();
   };
+  window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { setSwinging(false); }, 0); });
   // The button reads the clipboard; where the browser will not allow that, it says how to paste.
   var btn = document.getElementById('viewer_paste');
   btn.addEventListener('click', function () {
