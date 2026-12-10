@@ -88,6 +88,26 @@
     FIND('LOCKUP').value = 'LOCKUP_NONE';
     showLockup();
   };
+  // Preon is a toggle, lit when the page opens. The Power button, turning the blade on with it
+  // lit, plays the preon first and ignites PREON_MS later, the editor's stand-in length for any
+  // sound (WavLen is 500). Opening the page and pasting a style ignite straight away.
+  var PREON_MS = 500;
+  var preonOn = true, preonPending = false;
+  var preonBtn = document.getElementById('viewer_preon');
+  preonBtn.addEventListener('click', function () {
+    preonOn = !preonOn;
+    preonBtn.classList.toggle('button-latched', preonOn);
+  });
+  window.ViewerPowerButton = function () {
+    if (preonPending) return;
+    if (!STATE_ON && preonOn) {
+      preonPending = true;
+      AddPreon();
+      setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); }, PREON_MS);
+      return;
+    }
+    ClickPower();
+  };
   // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
   // no clash), later clicks clash or do the selected effect as before, and leaving the area
   // turns them off again. The canvas calls these by name, so the editor's own are wrapped.

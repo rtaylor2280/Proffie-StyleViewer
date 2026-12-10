@@ -1489,7 +1489,7 @@ void main() {
       <button
         id="POWER_BUTTON" 
         title="Turn the blade On and Off. Simulates ignition and retraction events on the blade."
-        onclick="ClickPower()">Power</button>
+        onclick="ViewerPowerButton()">Power</button>
       <button
         title="Simulates an impact hit on the blade. Triggers style code using EFFECT_CLASH."
         onclick="AddClash()">Clash</button>
@@ -1509,8 +1509,8 @@ void main() {
         title="Simulates changing presets. Triggers style code using EFFECT_NEWFONT."
         onclick="AddNewfont()">NewFont</button>
       <button
-        title="Simulates &quot;pre-ignition&quot;; pressing the power button when there are preon.wav files available in the current font. Triggers style code using EFFECT_PREON."
-        onclick="AddPreon()">Preon</button>
+        title="When lit, Power plays the preon (EFFECT_PREON) first and ignites half a second later, as a font with preon sounds does. Click to turn it off or on."
+        id="viewer_preon" class="button-latched">Preon</button>
 
       <button class="viewer-lockup" data-lockup="LOCKUP_NORMAL" title="Hold a lockup. Click again to end it.">Lockup</button>
       <button class="viewer-lockup" data-lockup="LOCKUP_DRAG" title="Hold a drag. Click again to end it.">Drag</button>
