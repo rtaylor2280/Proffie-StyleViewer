@@ -9,6 +9,7 @@
     s = (s || '').trim();
     if (!s) return false;
     FIND('style').value = s;
+    resetVarAlt();
     Run();
     reignite();
     return true;
@@ -125,6 +126,53 @@
       FIND('ALT').value = Math.max(0, v);
     }, { passive: false });
   });
+  // Variant and Alt show only when the style uses them. Variant is a slider for a color-wheel
+  // style (RotateColorsX<Variation, ...>), with the wheel drawn from the style's own color when
+  // it can be read, and a stepper for a style that picks from a list (ColorSelect/TrSelect/
+  // IntSelect<Variation, ...>). Alt shows for AltF or SyncAltToVariance. A new style starts both
+  // at 0.
+  var HUES = { Red: [255, 0, 0], Green: [0, 255, 0], Blue: [0, 0, 255],
+               Yellow: [255, 255, 0], Cyan: [0, 255, 255], Magenta: [255, 0, 255] };
+  var hueOf = function (r, g, b) {
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+    if (!c) return null;   // white, grey, black: nothing to rotate
+    var h = max === r ? (g - b) / c : max === g ? (b - r) / c + 2 : (r - g) / c + 4;
+    return (h * 60 + 360) % 360;
+  };
+  // The color the wheel turns from: the first Rgb<> or plain named color after the Variation.
+  var baseHue = function (code) {
+    var at = code.search(/RotateColorsX\s*<\s*Variation\s*,/);
+    if (at < 0) return null;
+    var rest = code.slice(at).replace(/^RotateColorsX\s*<\s*Variation\s*,\s*/, '');
+    var m = rest.match(/^(?:RgbArg\s*<\s*\w+\s*,\s*)?Rgb\s*<\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*>/);
+    if (m) return hueOf(+m[1], +m[2], +m[3]);
+    var n = rest.match(/^(?:RgbArg\s*<\s*\w+\s*,\s*)?(\w+)/);
+    return n && HUES[n[1]] ? hueOf.apply(null, HUES[n[1]]) : null;
+  };
+  var fitControls = function () {
+    var code = (FIND('style').value || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    var wheel = /RotateColorsX\s*<\s*Variation\b/.test(code);
+    var list = /\b(?:Color|Tr|Int)Select\s*<\s*Variation\b/.test(code);
+    var usesVar = wheel || list || /\bVariation\b/.test(code);
+    var usesAlt = /\bAltF\b|\bSyncAltToVariance/.test(code);
+    var stepper = list && !wheel;
+    document.getElementById('viewer_var').classList.toggle('viewer-hidden', !usesVar);
+    document.getElementById('viewer_alt').classList.toggle('viewer-hidden', !usesAlt);
+    document.querySelector('.variant-alt-container').classList.toggle('viewer-hidden', !usesVar && !usesAlt);
+    slider.classList.toggle('viewer-hidden', stepper);
+    document.getElementById('VARIANT_MINUS').classList.toggle('viewer-hidden', !stepper);
+    document.getElementById('VARIANT_PLUS').classList.toggle('viewer-hidden', !stepper);
+    var h = wheel ? baseHue(code) : null;
+    slider.classList.toggle('hue-track', h !== null);
+    if (h !== null) {
+      var stops = [];
+      for (var i = 0; i <= 6; i++) stops.push('hsl(' + Math.round(h + i * 60) + ',100%,50%)');
+      slider.style.setProperty('--hue-track', 'linear-gradient(to right,' + stops.join(',') + ')');
+    }
+  };
+  var resetVarAlt = function () { updateVariantValue(0); FIND('ALT').value = 0; };
+  var editorRun = window.Run;
+  window.Run = function () { var r = editorRun.apply(this, arguments); fitControls(); return r; };
   // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
   // no clash), later clicks clash or do the selected effect as before, and leaving the area
   // turns them off again. The canvas calls these by name, so the editor's own are wrapped.

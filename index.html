@@ -733,6 +733,34 @@ body.dark-mode .page-left #VARIANT_VALUE:focus,
 body.dark-mode .page-left #ALT:focus { outline: none; border-color: #025192; }
 body.dark-mode .page-left #ALT_MINUS,
 body.dark-mode .page-left #ALT_PLUS { padding: 0 8px; margin: 0; }
+/* Variant and Alt show only when the style uses them (viewer.js). */
+.page-left .viewer-var,
+.page-left .viewer-alt { display: inline-flex; align-items: center; gap: 6px; }
+body.dark-mode .page-left #VARIANT_MINUS,
+body.dark-mode .page-left #VARIANT_PLUS { padding: 0 8px; margin: 0; }
+/* A color-wheel style's slider shows the wheel itself, from the style's own color. */
+body.dark-mode .page-left .variant-slider.hue-track {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--hue-track);
+}
+body.dark-mode .page-left .variant-slider.hue-track::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #111;
+}
+body.dark-mode .page-left .variant-slider.hue-track::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #111;
+}
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
@@ -1618,6 +1646,7 @@ void main() {
 
       <span class="variant-alt-container">
         <span class="variant-alt-controls">
+          <span id="viewer_var" class="viewer-var">
           <span class="variant-label">Variant</span>
           <input
             id="VARIANT_SLIDER" name=varslider type=range class="variant-slider"
@@ -1625,7 +1654,7 @@ void main() {
             min="0" max="32768" step="1" value="0"
             oninput="updateVariantValue(this.value)" >
           <input
-            id="VARIANT_MINUS" class="viewer-hidden" name=varminus type=button value="<"
+            id="VARIANT_MINUS" class="viewer-hidden" name=varminus type=button value="&#8249;"
             title="Decreases the Variant value. Hold to increase speed of the changing value."
             onmousedown="startAdjustingValue(-1, 'VARIANT_SLIDER')"
             onmouseup="stopAdjustingValue()"
@@ -1635,12 +1664,14 @@ void main() {
             title="The Variant. Click to type a value."
             oninput="updateVariantValue(this.value)" >
           <input
-            id="VARIANT_PLUS" class="viewer-hidden" name=varplus type=button value=">"
+            id="VARIANT_PLUS" class="viewer-hidden" name=varplus type=button value="&#8250;"
             title="Increases the Variant value. Hold to increase speed of the changing value."
             onmousedown="startAdjustingValue(1, 'VARIANT_SLIDER')"
             onmouseup="stopAdjustingValue()"
             onmouseleave="stopAdjustingValue()" >
-        <span class="alt-label">Alt</span>
+        </span>
+        <span id="viewer_alt" class="viewer-alt">
+          <span class="alt-label">Alt</span>
           <input
             id="ALT_MINUS" name=altminus type=button value="&#8249;"
             title="Decreases the Alt value."
@@ -1652,6 +1683,7 @@ void main() {
             id="ALT_PLUS" name=altplus type=button value="&#8250;"
             title="Increases the Alt value."
             onclick="IncreaseAlt(1)" >
+        </span>
         </span>
       </span>
       <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
