@@ -14,6 +14,7 @@ window.ViewerSound = (function () {
     active: false, wavMs: function () { return null; }, lockup: function () {},
     onEffect: function () {}, ready: Promise.resolve(),
     held: function () { return false; }, whenHeard: function () { return Promise.resolve(); },
+    prepare: function () { return Promise.resolve(); },
   };
   if (!base) return inert;
   if (!/\/$/.test(base)) base += '/';
@@ -234,6 +235,14 @@ window.ViewerSound = (function () {
     },
     // True while the browser is holding sound back (until the first click or key press).
     held: function () { return ctx.state === 'suspended'; },
+    // Resolves once the file an effect plays next is loaded, so its length is known before it
+    // starts (a long preon takes a while to fetch and decode).
+    prepare: function (key) {
+      return ready.then(function () {
+        var p = next[key];
+        return p ? load(p).then(function () {}, function () {}) : undefined;
+      });
+    },
     // Resolves once sound can be heard: now, or after the click that lets it play.
     whenHeard: function () {
       if (ctx.state !== 'suspended') return Promise.resolve();

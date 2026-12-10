@@ -353,9 +353,12 @@
     if (preonPending) return;
     if (!STATE_ON && preonOn) {
       preonPending = true;
-      AddPreon();
-      setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); },
-        ViewerSound.wavMs('PREON') || PREON_MS);
+      // The preon starts once its sound is loaded, and the blade ignites when that sound ends.
+      ViewerSound.prepare('PREON').then(function () {
+        AddPreon();
+        setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); },
+          ViewerSound.wavMs('PREON') || PREON_MS);
+      });
       return;
     }
     ClickPower();
