@@ -880,7 +880,12 @@ body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
 /* Until the viewer has sorted out its controls, only the black page and the blade area show,
    not the editor's own controls for a frame. */
 html { background: #000; }
-body.viewer-loading .page-left *:not(canvas):not(.canvas-container) { visibility: hidden; }
+body.viewer-loading .page-left *:not(canvas):not(.canvas-container) {
+  visibility: hidden;
+  /* Shown after 3 seconds whatever happens, should the script never get to it. */
+  animation: viewer-reveal 0s 3s forwards;
+}
+@keyframes viewer-reveal { to { visibility: visible; } }
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
