@@ -109,6 +109,22 @@
     }
     ClickPower();
   };
+  // Variant: the mouse wheel over the slider nudges it (256 a notch, 1/128 of the range; Shift for
+  // 1 at a time) and a double-click sets it back to 0. Alt: the wheel over the Alt group steps it.
+  var slider = document.getElementById('VARIANT_SLIDER');
+  slider.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    var step = e.shiftKey ? 1 : 256;
+    updateVariantValue(Variant() + (e.deltaY < 0 ? step : -step));
+  }, { passive: false });
+  slider.addEventListener('dblclick', function () { updateVariantValue(0); });
+  ['ALT', 'ALT_MINUS', 'ALT_PLUS'].forEach(function (id) {
+    document.getElementById(id).addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var v = Alt() + (e.deltaY < 0 ? 1 : -1);
+      FIND('ALT').value = Math.max(0, v);
+    }, { passive: false });
+  });
   // Mouse swings wait for a click: the first click on the blade area turns them on (and fires
   // no clash), later clicks clash or do the selected effect as before, and leaving the area
   // turns them off again. The canvas calls these by name, so the editor's own are wrapped.

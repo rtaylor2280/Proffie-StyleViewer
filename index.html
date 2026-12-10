@@ -655,30 +655,84 @@ Add, Delete, Move Up, Move Down */
 .viewer-hidden {
   display: none !important;
 }
-/* JMT Blue (#025192) in place of the editor's steelblue and dodgerblue. */
-.dark-mode .page-left .button-latched,
-.dark-mode .page-left .button-latched:hover,
-.dark-mode .variant-alt-container,
-.dark-mode button:active,
-.dark-mode input[type="button"]:active,
-button:active,
-input[type="button"]:active {
-  background-color: #025192;
+/* JMT Studio's controls: every button and menu in the row is one size and one look, dark with
+   JMT Blue (#025192) for anything lit, as in JMT Studio. Scoped to body.dark-mode .page-left so
+   these win over the editor's own rules. */
+body.dark-mode .page-left button,
+body.dark-mode .page-left input[type="button"],
+body.dark-mode .page-left select {
+  font-family: inherit;
+  font-size: 12.8px;
+  font-weight: 600;
+  height: 28px;
+  padding: 0 12px;
+  margin: 0 4px 6px 0;
+  background: #222;
+  color: #aaa;
+  border: 1px solid #333;
+  border-radius: 4px;
+  box-shadow: none;
+  vertical-align: middle;
+  cursor: pointer;
+  transition: opacity 0.15s;
 }
-select:hover,
-button:hover,
-input[type="button"]:hover {
-  box-shadow: 0 0 2px 1px #025192;
-}
-/* The slider's handle sits on the JMT Blue panel, so it carries a white ring. */
-.variant-slider::-webkit-slider-thumb {
+body.dark-mode .page-left select { padding: 0 8px; }
+body.dark-mode .page-left button:hover,
+body.dark-mode .page-left input[type="button"]:hover,
+body.dark-mode .page-left select:hover { opacity: 0.82; box-shadow: none; }
+body.dark-mode .page-left button:disabled,
+body.dark-mode .page-left input[type="button"]:disabled { opacity: 0.35; cursor: not-allowed; }
+body.dark-mode .page-left .button-latched,
+body.dark-mode .page-left .button-latched:hover,
+body.dark-mode .page-left button:active,
+body.dark-mode .page-left input[type="button"]:active {
   background: #025192;
-  box-shadow: 0 0 0 2px #fff;
+  border-color: #025192;
+  color: #fff;
 }
-.variant-slider::-moz-range-thumb {
-  background: #025192;
-  box-shadow: 0 0 0 2px #fff;
+/* Variant and Alt: one tight group, no panel. */
+body.dark-mode .page-left .variant-alt-container {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0 4px 6px 0;
+  vertical-align: middle;
 }
+body.dark-mode .page-left .variant-alt-controls { display: inline-flex; align-items: center; gap: 6px; }
+.page-left .variant-label,
+.page-left .alt-label {
+  font-size: 12.8px;
+  font-weight: 600;
+  color: #aaa;
+}
+.page-left .alt-label { margin-left: 10px; }
+body.dark-mode .page-left .variant-slider {
+  width: 160px;
+  accent-color: #025192;
+  margin: 0;
+}
+body.dark-mode .page-left #VARIANT_VALUE,
+body.dark-mode .page-left #ALT {
+  height: 28px;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #111;
+  color: #ccc;
+  font-size: 12.8px;
+  font-weight: 600;
+  font-family: inherit;
+  text-align: center;
+  padding: 0 4px;
+}
+body.dark-mode .page-left #VARIANT_VALUE { width: 56px; }
+body.dark-mode .page-left #ALT { width: 36px; }
+body.dark-mode .page-left #VARIANT_VALUE:focus,
+body.dark-mode .page-left #ALT:focus { outline: none; border-color: #025192; }
+body.dark-mode .page-left #ALT_MINUS,
+body.dark-mode .page-left #ALT_PLUS { padding: 0 8px; margin: 0; }
 /* The page is black like the blade area, so the blade does not sit in a separate window. */
 body.dark-mode {
   background-color: #000;
@@ -1564,38 +1618,38 @@ void main() {
 
       <span class="variant-alt-container">
         <span class="variant-alt-controls">
-          <span class="variant-label">Variant:</span>
+          <span class="variant-label">Variant</span>
           <input
             id="VARIANT_SLIDER" name=varslider type=range class="variant-slider"
-            title="Slide to adjust the Variant value."
+            title="Drag, or use the mouse wheel, to change the Variant. Double-click to set it back to 0."
             min="0" max="32768" step="1" value="0"
             oninput="updateVariantValue(this.value)" >
           <input
-            id="VARIANT_MINUS" name=varminus type=button value="<"
+            id="VARIANT_MINUS" class="viewer-hidden" name=varminus type=button value="<"
             title="Decreases the Variant value. Hold to increase speed of the changing value."
             onmousedown="startAdjustingValue(-1, 'VARIANT_SLIDER')"
             onmouseup="stopAdjustingValue()"
             onmouseleave="stopAdjustingValue()" >
           <input
             id="VARIANT_VALUE" name=varvalue type=input size="6" value="0"
-            title="The current Variant value. You can also type in this field for direct entry of a value."
+            title="The Variant. Click to type a value."
             oninput="updateVariantValue(this.value)" >
           <input
-            id="VARIANT_PLUS" name=varplus type=button value=">"
+            id="VARIANT_PLUS" class="viewer-hidden" name=varplus type=button value=">"
             title="Increases the Variant value. Hold to increase speed of the changing value."
             onmousedown="startAdjustingValue(1, 'VARIANT_SLIDER')"
             onmouseup="stopAdjustingValue()"
             onmouseleave="stopAdjustingValue()" >
-        <span class="alt-label">Alt:</span>
+        <span class="alt-label">Alt</span>
           <input
-            id="ALT_MINUS" name=altminus type=button value="<"
+            id="ALT_MINUS" name=altminus type=button value="&#8249;"
             title="Decreases the Alt value."
             onclick="IncreaseAlt(-1)" >
           <input
             id="ALT" name=alt type=input size="3" value="0"
-            title="The current Alt value. You can also type in this field for direct entry of a value." >
+            title="The Alt. Click to type a value, or use the mouse wheel." >
           <input
-            id="ALT_PLUS" name=altplus type=button value=">"
+            id="ALT_PLUS" name=altplus type=button value="&#8250;"
             title="Increases the Alt value."
             onclick="IncreaseAlt(1)" >
         </span>
