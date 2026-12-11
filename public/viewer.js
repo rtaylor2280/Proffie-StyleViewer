@@ -708,14 +708,7 @@
       : 'Click to swing the blade with your mouse.';
   };
   // While the hilt is being twisted (right button held) the swing holds where it is.
-  // Swing on, as Fett263's prop does it: with the blade off, a hard swing (250 degrees a second,
-  // his default) ignites it straight away, with no preon.
-  var SWING_ON_SPEED = 250;
-  window.mouse_move = function (e) {
-    if (!swinging || heldPose) return;
-    editorMove(e); recordMouse(e);
-    if (!STATE_ON && !preonPending && mouseSwing().speed >= SWING_ON_SPEED) ClickPower();
-  };
+  window.mouse_move = function (e) { if (swinging && !heldPose) { editorMove(e); recordMouse(e); } };
   // The swing speed while swinging with the mouse, in degrees a second as ProffieOS counts it,
   // from how fast the mouse crosses the blade area over the last 100 ms. The drawn blade turns
   // only a few degrees for a long mouse move, so the mouse is scaled to a hand's swing: one
@@ -816,14 +809,19 @@
     if (across) { twistBy(across * 0.5); recordTwist(across * 0.5); }
   });
   // Twist on and twist off, as Fett263's prop does them: a twist of 60 degrees or more to either
-  // side, let go, ignites an unlit blade straight away, with no preon, and retracts a lit one.
+  // side, let go, ignites an unlit blade straight away, with no preon, and retracts a lit one,
+  // with no post-off.
   // A lit blade does not retract while the twist is turning a lockup, Color change, or an open
   // Volume or Battery.
   var TWIST_ON_OFF_DEG = 60;
   var letGoOfTwist = function () {
     if (Math.abs(rollDeg) >= TWIST_ON_OFF_DEG && !preonPending) {
       if (!STATE_ON) ClickPower();
-      else if (!STATE_LOCKUP && !(colorUsable && colorOpen) && !extraButtons.some(function (x) { return x.open && x.twist; })) ClickPower();
+      else if (!STATE_LOCKUP && !(colorUsable && colorOpen) && !extraButtons.some(function (x) { return x.open && x.twist; })) {
+        ClickPower();
+        clearTimeout(postoffTimer);
+        postoffPending = false;
+      }
     }
     springBack();
   };
@@ -1139,8 +1137,15 @@
       if (STATE_LOCKUP === window[LOCKUP_KEYS[k]]) setLockup(null);
     }
     if ((k === 'ArrowLeft' || k === 'ArrowRight') && twistKeys) { twistKeys = 0; letGoOfTwist(); }
-    if ((k === 'ArrowUp' || k === 'ArrowDown') && tiltKeys) { tiltKeys = 0; levelTilt(); }
+    if ((k === 'ArrowUp' || k === 'ArrowDown') && tiltKeys) {
+      tiltKeys = 0;
+      // Swing on: with the blade off, tilted 80 degrees or more up or down with the keys and let
+      // go, it ignites as it swings back, with no preon.
+      if (!STATE_ON && !preonPending && Math.abs(+tilt.value) >= SWING_ON_DEG) ClickPower();
+      levelTilt();
+    }
   });
+  var SWING_ON_DEG = 80;
   // The window losing focus ends a held key's lockup, as letting go would.
   window.addEventListener('blur', function () {
     if (heldLockupKey) { var k = heldLockupKey; heldLockupKey = null; if (STATE_LOCKUP === window[LOCKUP_KEYS[k]]) setLockup(null); }
