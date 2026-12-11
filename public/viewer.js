@@ -916,13 +916,15 @@
   // A preset step from Studio, in place: the new style goes in as a paste does, with the blade
   // left off, the new font's sounds take over from the old, and the font plays its font sound.
   // The hilt and the picture stay up throughout.
-  // Closed with the window's X in Studio: a lit blade retracts first, with its sound, and the
-  // window closes when the retraction ends; off, it closes at once.
+  // Closed with the window's X in Studio: a lit blade retracts first, with its sound and no
+  // post-off, and the window closes when the retraction ends; off, it closes at once.
   if (window.jmtStudio && typeof window.jmtStudio.onRetract === 'function') {
     window.jmtStudio.onRetract(function () {
       if (!STATE_ON || preonPending) { window.jmtStudio.closeNow(); return; }
       if (STATE_LOCKUP) setLockup(null);
       ClickPower();
+      clearTimeout(postoffTimer);
+      postoffPending = false;
       var ms = ViewerSound.wavMs('RETRACTION') || WAV_MS.RETRACTION || 800;
       setTimeout(function () { window.jmtStudio.closeNow(); }, ms + 150);
     });
