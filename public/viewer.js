@@ -708,7 +708,14 @@
       : 'Click to swing the blade with your mouse.';
   };
   // While the hilt is being twisted (right button held) the swing holds where it is.
-  window.mouse_move = function (e) { if (swinging && !heldPose) { editorMove(e); recordMouse(e); } };
+  // Swing on, as Fett263's prop does it: with the blade off, a hard swing (250 degrees a second,
+  // his default) ignites it straight away, with no preon.
+  var SWING_ON_SPEED = 250;
+  window.mouse_move = function (e) {
+    if (!swinging || heldPose) return;
+    editorMove(e); recordMouse(e);
+    if (!STATE_ON && !preonPending && mouseSwing().speed >= SWING_ON_SPEED) ClickPower();
+  };
   // The swing speed while swinging with the mouse, in degrees a second as ProffieOS counts it,
   // from how fast the mouse crosses the blade area over the last 100 ms. The drawn blade turns
   // only a few degrees for a long mouse move, so the mouse is scaled to a hand's swing: one
@@ -808,10 +815,16 @@
     var across = dx * b.y - dy * b.x;
     if (across) { twistBy(across * 0.5); recordTwist(across * 0.5); }
   });
-  // Twist on, as Fett263's prop does it: with the blade off, a twist of 30 degrees or more to
-  // either side, let go, ignites it straight away, with no preon.
+  // Twist on and twist off, as Fett263's prop does them: a twist of 60 degrees or more to either
+  // side, let go, ignites an unlit blade straight away, with no preon, and retracts a lit one.
+  // A lit blade does not retract while the twist is turning a lockup, Color change, or an open
+  // Volume or Battery.
+  var TWIST_ON_OFF_DEG = 60;
   var letGoOfTwist = function () {
-    if (!STATE_ON && !preonPending && Math.abs(rollDeg) >= 30) ClickPower();
+    if (Math.abs(rollDeg) >= TWIST_ON_OFF_DEG && !preonPending) {
+      if (!STATE_ON) ClickPower();
+      else if (!STATE_LOCKUP && !(colorUsable && colorOpen) && !extraButtons.some(function (x) { return x.open && x.twist; })) ClickPower();
+    }
     springBack();
   };
   var endTwist = function (e) { if (twistDrag && e.button === 2) { twistDrag = null; letGoOfTwist(); } };
