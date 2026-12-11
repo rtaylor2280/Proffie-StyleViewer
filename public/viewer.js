@@ -381,7 +381,13 @@
     if (!STATE_ON && preonOn) {
       preonPending = true;
       // The preon starts once its sound is loaded, and the blade ignites when that sound ends.
+      // A font with no preon sound ignites at once, as a saber does.
       ViewerSound.prepare('PREON').then(function () {
+        if (ViewerSound.active && !ViewerSound.has('preon')) {
+          preonPending = false;
+          if (!STATE_ON) ClickPower();
+          return;
+        }
         AddPreon();
         setTimeout(function () { preonPending = false; if (!STATE_ON) ClickPower(); },
           ViewerSound.wavMs('PREON') || PREON_MS);
