@@ -1139,13 +1139,13 @@
     if ((k === 'ArrowLeft' || k === 'ArrowRight') && twistKeys) { twistKeys = 0; letGoOfTwist(); }
     if ((k === 'ArrowUp' || k === 'ArrowDown') && tiltKeys) {
       tiltKeys = 0;
-      // Swing on: with the blade off, tilted 80 degrees or more up or down with the keys and let
+      // Swing on: with the blade off, tilted 45 degrees or more up or down with the keys and let
       // go, it ignites as it swings back, with no preon.
       if (!STATE_ON && !preonPending && Math.abs(+tilt.value) >= SWING_ON_DEG) ClickPower();
       levelTilt();
     }
   });
-  var SWING_ON_DEG = 80;
+  var SWING_ON_DEG = 45;
   // The window losing focus ends a held key's lockup, as letting go would.
   window.addEventListener('blur', function () {
     if (heldLockupKey) { var k = heldLockupKey; heldLockupKey = null; if (STATE_LOCKUP === window[LOCKUP_KEYS[k]]) setLockup(null); }
