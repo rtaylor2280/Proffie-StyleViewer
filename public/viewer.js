@@ -27,9 +27,16 @@
     window.addEventListener('viewer-render-ready', function () { done(); }, { once: true });
     setTimeout(done, 5000);
   });
+  // Stepped to from another preset (?newfont=1), the blade stays off and the font plays its font
+  // sound, as a saber does on a preset change.
+  var newFont = new URLSearchParams(location.search).get('newfont') === '1';
+  var start = function () {
+    if (newFont) blade.addEffect(EFFECT_NEWFONT, 0.0);
+    else if (!STATE_ON) ViewerPowerButton();
+  };
   var powerOn = function () {
     Promise.all([ViewerSound.ready, hiltShown]).then(function () {
-      if (!ViewerSound.held()) { if (!STATE_ON) ViewerPowerButton(); return; }
+      if (!ViewerSound.held()) { start(); return; }
       var hint = document.getElementById('viewer_ignite');
       hint.classList.remove('viewer-hidden');
       var swallow = function (e) { e.stopPropagation(); e.preventDefault(); window.removeEventListener('click', swallow, true); };
@@ -38,7 +45,7 @@
         // A key press lets sound play too; no click is waiting to be swallowed then.
         setTimeout(function () { window.removeEventListener('click', swallow, true); }, 500);
         hint.classList.add('viewer-hidden');
-        if (!STATE_ON) ViewerPowerButton();
+        start();
       });
     });
   };
@@ -215,9 +222,21 @@
       fit();
     }
   }, 500);
-  // Always the editor's dark look (buttons, text), on a black page; not saved as a setting.
+  // Always the editor's dark look (buttons, text), on a black page; not saved as a setting. The
+  // editor's own dark-mode setting (off unless saved) would switch the page to its light look for
+  // a moment as it loads, so it keeps the dark look whatever it is set to.
+  if (window.darkState) {
+    darkState.update_function = function () {
+      document.body.classList.add('dark-mode');
+      if (window.structuredView) structuredView.classList.add('dark-mode');
+    };
+  }
+  // The controls show once the first style has run and the layout has been fitted, not before:
+  // either alone leaves them unplaced for a frame.
+  var styleRan = false, layoutFitted = false;
+  var reveal = function () { if (styleRan && layoutFitted) document.body.classList.remove('viewer-loading'); };
   window.addEventListener('DOMContentLoaded', function () {
-    setTimeout(function () { document.body.classList.add('dark-mode'); fit(); powerOn(); }, 0);
+    setTimeout(function () { document.body.classList.add('dark-mode'); fit(); layoutFitted = true; reveal(); powerOn(); }, 0);
     // In case the style never runs (an error on the first one), the controls still show.
     setTimeout(function () { document.body.classList.remove('viewer-loading'); }, 2000);
   });
@@ -420,7 +439,8 @@
     { fn: 'AddClash',   when: 'on',  uses: /EFFECT_CLASH\b|ClashL\b/ },
     { fn: 'AddStab',    when: 'on',  uses: /EFFECT_STAB\b|StabL\b/ },
     { fn: 'AddBlast',   when: 'on',  uses: /EFFECT_BLAST\b|Blast\w*L\b/ },
-    { fn: 'AddForce',   when: 'on',  uses: /EFFECT_FORCE\b/ },
+    // Force plays when the style uses it or the font has force sounds, as Fett263's prop plays it.
+    { fn: 'AddForce',   when: 'on',  uses: /EFFECT_FORCE\b/, sound: 'force' },
     { fn: 'AddBoot',    when: 'off', uses: /EFFECT_BOOT\b/ },
     { fn: 'AddNewfont', when: 'any', uses: /EFFECT_NEWFONT\b/ },
   ];
@@ -543,7 +563,8 @@
   var fits = function (when) { return when === 'any' || (when === 'on') === !!STATE_ON; };
   var showAvailable = function () {
     EDITOR_BUTTONS.forEach(function (d) {
-      if (d.el) d.el.classList.toggle('viewer-hidden', !d.uses.test(styleCode) || !fits(d.when));
+      var used = d.uses.test(styleCode) || (d.sound && ViewerSound.has && ViewerSound.has(d.sound));
+      if (d.el) d.el.classList.toggle('viewer-hidden', !used || !fits(d.when));
     });
     lockupButtons.forEach(function (b) {
       b.classList.toggle('viewer-hidden', !LOCKUP_USES[b.dataset.lockup].test(styleCode) || !STATE_ON);
@@ -620,7 +641,8 @@
     } else {
       drawTrack(wheel ? baseHue(code) : null);
     }
-    document.body.classList.remove('viewer-loading');
+    styleRan = true;
+    reveal();
   };
   // Color for an argument style (RgbArg<BASE_COLOR_ARG, ...> with no Variation): the slider turns
   // the style's own default base color around the wheel and sets BASE_COLOR_ARG to the result, as
@@ -680,15 +702,41 @@
       : 'Click to swing the blade with your mouse.';
   };
   // While the hilt is being twisted (right button held) the swing holds where it is.
-  window.mouse_move = function (e) { if (swinging && !heldPose) editorMove(e); };
+  window.mouse_move = function (e) { if (swinging && !heldPose) { editorMove(e); recordMouse(e); } };
+  // The swing speed while swinging with the mouse, in degrees a second as ProffieOS counts it,
+  // from how fast the mouse crosses the blade area over the last 100 ms. The drawn blade turns
+  // only a few degrees for a long mouse move, so the mouse is scaled to a hand's swing: one
+  // blade-area height in 0.4 s reads 450 (a full swing), 2 s reads 90, and under 20 (none) takes 9 s.
+  // A twist holds the mouse swing where it is; its own share of swing is added below.
+  var DEG_PER_AREA = 180;
+  var mouseTrail = [];
+  var recordMouse = function (e) {
+    var r = FIND('canvas_id').getBoundingClientRect(), d = Math.min(r.width, r.height) || 1;
+    var now = performance.now();
+    mouseTrail.push({ t: now, x: e.clientX / d, y: e.clientY / d });
+    while (mouseTrail.length && now - mouseTrail[0].t > 100) mouseTrail.shift();
+  };
+  var trailSpeed = function (from, to) {
+    var a = mouseTrail[from], b = mouseTrail[to], dt = (b.t - a.t) / 1000;
+    if (dt <= 0) return 0;
+    return Math.sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y)) / dt * DEG_PER_AREA;
+  };
+  var mouseSwing = function () {
+    var now = performance.now();
+    while (mouseTrail.length && now - mouseTrail[0].t > 100) mouseTrail.shift();
+    var n = mouseTrail.length;
+    if (n < 2) return { speed: 0, accel: 0 };
+    var speed = trailSpeed(0, n - 1);
+    var accel = n >= 3 ? (speed - trailSpeed(0, Math.floor(n / 2))) * 2 : 0;
+    return { speed: speed, accel: accel };
+  };
   // Holding the right button on the blade and moving across it twists the hilt: it turns whichever
   // of Twist (melt held), Color (Color change open) and Volume or Battery (open) is showing, half
   // a degree per pixel. A right-click with no movement does nothing, and the browser's menu does
   // not open over the blade.
   var colorStepper = false, twistDrag = null, colorSteps = 0;
   // The hilt itself turns with the twist while the right button is held, and springs back to
-  // level when it is let go. A twist in place makes no swing sound: ProffieOS leaves the spin
-  // about the blade's own axis out of the swing speed.
+  // level when it is let go. A twist makes a little swing sound (see TWIST_SHARE).
   var rollDeg = 0, rollBack = null;
   // Swinging with the mouse, a twist holds the blade at the pose it had when the right button
   // went down and turns it there; it follows the mouse again once it has sprung back.
@@ -752,9 +800,15 @@
     twistDrag.x = e.clientX; twistDrag.y = e.clientY;
     var b = bladeOnScreen();
     var across = dx * b.y - dy * b.x;
-    if (across) twistBy(across * 0.5);
+    if (across) { twistBy(across * 0.5); recordTwist(across * 0.5); }
   });
-  var endTwist = function (e) { if (twistDrag && e.button === 2) { twistDrag = null; springBack(); } };
+  // Twist on, as Fett263's prop does it: with the blade off, a twist of 30 degrees or more to
+  // either side, let go, ignites it straight away, with no preon.
+  var letGoOfTwist = function () {
+    if (!STATE_ON && !preonPending && Math.abs(rollDeg) >= 30) ClickPower();
+    springBack();
+  };
+  var endTwist = function (e) { if (twistDrag && e.button === 2) { twistDrag = null; letGoOfTwist(); } };
   bladeArea.addEventListener('pointerup', endTwist);
   bladeArea.addEventListener('pointercancel', function () { twistDrag = null; springBack(); });
   window.mouse_leave = function (e) { if (twistDrag) return; heldPose = null; setSwinging(false); editorLeave(e); applyTilt(); };
@@ -799,15 +853,39 @@
   // Swing: the slider at the bottom right sets a steady swing speed, 0 (still) to 800 degrees a
   // second, for SwingSpeed<> and the like, in place of the editor's stand-in that speeds up and
   // slows down on its own. A steady swing has no acceleration. While swinging with the mouse, the
-  // mouse sets both, as before. A click without a drag stops it.
+  // blade's own turning sets both. A click without a drag stops it.
   var swingRange = document.getElementById('viewer_swing');
   var drawSwingTrack = function () {
     var at = (+swingRange.value) * 100 / 800;
     swingRange.style.setProperty('--swing-track', 'linear-gradient(to right, #025192 ' + at + '%, #333 ' + at + '%)');
   };
-  var editorSwingSpeed = window.get_swing_speed, editorSwingAccel = window.get_swing_accel;
-  window.get_swing_speed = function () { return IN_FRAME ? editorSwingSpeed() : +swingRange.value; };
-  window.get_swing_accel = function () { return IN_FRAME ? editorSwingAccel() : 0; };
+  // A twist adds a quarter of its own speed to the swing: ProffieOS leaves a pure spin about the
+  // blade out, but a hand never twists purely, so a quick twist makes a soft swing. The spring
+  // back when the button is let go makes none.
+  // A tilt from the Up and Down keys, and its return to level, is a swing in full.
+  var TWIST_SHARE = 0.25;
+  // Degrees moved, kept for 100 ms; the speed is their sum over that time, in degrees a second.
+  var makeTrail = function (share) {
+    var trail = [];
+    var trim = function (now) { while (trail.length && now - trail[0].t > 100) trail.shift(); };
+    return {
+      add: function (deg) { var now = performance.now(); trail.push({ t: now, deg: Math.abs(deg) }); trim(now); },
+      speed: function () {
+        trim(performance.now());
+        if (trail.length < 2) return 0;
+        var deg = 0;
+        for (var i = 1; i < trail.length; i++) deg += trail[i].deg;
+        var dt = (trail[trail.length - 1].t - trail[0].t) / 1000;
+        return dt > 0 ? deg / dt * share : 0;
+      },
+    };
+  };
+  var twistTrail = makeTrail(TWIST_SHARE), tiltTrail = makeTrail(1);
+  var recordTwist = twistTrail.add, recordTilt = tiltTrail.add;
+  window.get_swing_speed = function () {
+    return (swinging ? mouseSwing().speed : +swingRange.value) + twistTrail.speed() + tiltTrail.speed();
+  };
+  window.get_swing_accel = function () { return swinging ? mouseSwing().accel : 0; };
   clickResets(swingRange, function () { swingRange.value = 0; drawSwingTrack(); });
   swingRange.addEventListener('input', drawSwingTrack);
   drawSwingTrack();
@@ -822,5 +900,230 @@
     navigator.clipboard.readText().then(function (s) {
       if (!show(s)) err.innerHTML = 'The clipboard is empty. Copy a blade style first.';
     }, ask);
+  });
+  // Force, once the font's sounds are known.
+  ViewerSound.ready.then(function () { showAvailable(); });
+  // Keys, each doing what its button does and only while that button shows: Space power, C clash,
+  // S stab, B blast, F force; Q a quote when the font has quote sounds; T the track, on and off; L lockup, D drag, M melt and K lightning block while the key is held;
+  // Up and Down tilt the blade while held and bring it back level when let go (only the tilt slider
+  // holds an angle). Left and Right twist the hilt, lit or not. Nothing happens while
+  // typing in a box, and Escape is left to the window (Studio closes the viewer with it).
+  // Opened from a preset in Studio (?presets=1), N or > (or .) steps to the next preset and P or <
+  // (or ,) to the one before, while the blade is off: Studio sends that preset's style and font.
+  var params = new URLSearchParams(location.search);
+  var presetSteps = params.get('presets') === '1' && window.jmtStudio && typeof window.jmtStudio.step === 'function';
+  var currentTrack = params.get('track') || '';
+  // A preset step from Studio, in place: the new style goes in as a paste does, with the blade
+  // left off, the new font's sounds take over from the old, and the font plays its font sound.
+  // The hilt and the picture stay up throughout.
+  if (window.jmtStudio && typeof window.jmtStudio.onSwap === 'function') {
+    window.jmtStudio.onSwap(function (d) {
+      d = d || {};
+      if (STATE_LOCKUP) setLockup(null);
+      if (STATE_ON) { ViewerSound.quiet = true; ClickPower(); ViewerSound.quiet = false; }
+      try { ViewerSound.dispose(); } catch (e) {}
+      window.ViewerSound = window.makeViewerSound(d.font || null);
+      currentTrack = d.track || '';
+      var code = expandHelpers(String(d.style || '').trim());
+      if (code) { FIND('style').value = code; resetVarAlt(); Run(); }
+      ViewerSound.ready.then(function () {
+        showAvailable();
+        if (window.EFFECT_NEWFONT !== undefined) blade.addEffect(EFFECT_NEWFONT, 0.0);
+      });
+    });
+  }
+  var shows = function (el) { return !!el && el.offsetParent !== null && !el.disabled; };
+  var press = function (fn) {
+    var d = EDITOR_BUTTONS.filter(function (x) { return x.fn === fn; })[0];
+    if (d && shows(d.el)) window[fn]();
+  };
+  var LOCKUP_KEYS = { l: 'LOCKUP_NORMAL', d: 'LOCKUP_DRAG', m: 'LOCKUP_MELT', k: 'LOCKUP_LIGHTNING_BLOCK' };
+  var heldLockupKey = null, twistKeys = 0, tiltKeys = 0, tiltBack = null;
+  var levelTilt = function () {
+    cancelAnimationFrame(tiltBack);
+    var from = +tilt.value, t0 = performance.now();
+    var step = function (t) {
+      var k = Math.min(1, (t - t0) / 180);
+      var was = +tilt.value;
+      tilt.value = Math.round(from * (1 - k) * (1 - k));
+      recordTilt(+tilt.value - was);
+      applyTilt();
+      if (k < 1) tiltBack = requestAnimationFrame(step);
+    };
+    tiltBack = requestAnimationFrame(step);
+  };
+  var typing = function (e) {
+    var t = e.target;
+    return t && (t.tagName === 'INPUT' && !/^(range|button|checkbox)$/.test(t.type) || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  };
+  // Record GIF: a 3-second countdown over the blade, then 5 seconds of the blade area at 15 frames
+  // a second, 600 pixels wide, made into a GIF in the page (gifenc) and saved as a download. The
+  // frames come from the canvas's own stream, since the canvas clears itself after each frame.
+  var gifBtn = FIND('viewer_gif'), countdown = FIND('viewer_countdown');
+  var GIF_SECONDS = 5, GIF_FPS = 15, GIF_WIDTH = 600;
+  var recordingGif = false;
+  var sleepMs = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var recordGif = async function () {
+    if (recordingGif) return;
+    recordingGif = true;
+    var label = gifBtn.textContent;
+    gifBtn.classList.add('recording');
+    try {
+      for (var n = 3; n > 0; n--) {
+        countdown.textContent = String(n);
+        countdown.classList.remove('viewer-hidden');
+        await sleepMs(1000);
+      }
+      countdown.classList.add('viewer-hidden');
+      var canvas = FIND('canvas_id');
+      var video = document.createElement('video');
+      video.muted = true;
+      video.srcObject = canvas.captureStream(GIF_FPS);
+      await video.play();
+      var w = GIF_WIDTH, h = Math.round(GIF_WIDTH * canvas.height / canvas.width);
+      var grab = document.createElement('canvas');
+      grab.width = w; grab.height = h;
+      var g2 = grab.getContext('2d', { willReadFrequently: true });
+      var frames = [], total = GIF_SECONDS * GIF_FPS, t0 = performance.now();
+      for (var i = 0; i < total; i++) {
+        var left = Math.ceil(GIF_SECONDS - (performance.now() - t0) / 1000);
+        gifBtn.textContent = 'Recording ' + Math.max(1, left) + 's';
+        g2.drawImage(video, 0, 0, w, h);
+        frames.push(g2.getImageData(0, 0, w, h).data);
+        var next = t0 + (i + 1) * 1000 / GIF_FPS;
+        await sleepMs(Math.max(0, next - performance.now()));
+      }
+      video.srcObject.getTracks().forEach(function (tr) { tr.stop(); });
+      gifBtn.textContent = 'Saving';
+      await sleepMs(0);
+      var lib = await import('./gifenc.esm.js');
+      var gif = lib.GIFEncoder();
+      for (var k = 0; k < frames.length; k++) {
+        var palette = lib.quantize(frames[k], 256);
+        gif.writeFrame(lib.applyPalette(frames[k], palette), w, h, { palette: palette, delay: Math.round(1000 / GIF_FPS) });
+        if (k % 10 === 9) await sleepMs(0);
+      }
+      gif.finish();
+      var blob = new Blob([gif.bytes()], { type: 'image/gif' });
+      var a = document.createElement('a');
+      // The name carries the local date and time, as the computer's clock shows them.
+      var d = new Date(), two = function (x) { return String(x).padStart(2, '0'); };
+      var stamp = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '-'
+        + two(d.getHours()) + '-' + two(d.getMinutes()) + '-' + two(d.getSeconds());
+      a.href = URL.createObjectURL(blob);
+      a.download = 'proffie-style-' + stamp + '.gif';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+    } catch (e) {
+      console.log('GIF not recorded: ' + e);
+    } finally {
+      countdown.classList.add('viewer-hidden');
+      gifBtn.classList.remove('recording');
+      gifBtn.textContent = label;
+      recordingGif = false;
+    }
+  };
+  gifBtn.addEventListener('click', recordGif);
+  // Help: the sheet over the page. While it is open, keys do nothing but Escape, which closes it.
+  // A tool that opens the viewer can add its own section (window.jmtStudio.help: a title and lines,
+  // with keys written in square brackets, [N]), and is told when the sheet opens and closes, so its
+  // own Escape closes the sheet first.
+  var helpSheet = FIND('viewer_help_sheet');
+  var helpOpen = function () { return !helpSheet.classList.contains('viewer-hidden'); };
+  var setHelp = function (open) {
+    helpSheet.classList.toggle('viewer-hidden', !open);
+    if (window.jmtStudio && typeof window.jmtStudio.helpOpen === 'function') window.jmtStudio.helpOpen(!!open);
+  };
+  FIND('viewer_help').addEventListener('click', function () { setHelp(!helpOpen()); });
+  FIND('viewer_help_close').addEventListener('click', function () { setHelp(false); });
+  helpSheet.addEventListener('mousedown', function (e) { if (e.target === helpSheet) setHelp(false); });
+  if (window.jmtStudio && typeof window.jmtStudio.onCloseHelp === 'function') window.jmtStudio.onCloseHelp(function () { setHelp(false); });
+  var extra = window.jmtStudio && window.jmtStudio.help;
+  if (extra && extra.title && Array.isArray(extra.lines)) {
+    var box = FIND('viewer_help_extra');
+    var h = document.createElement('h3');
+    h.textContent = String(extra.title);
+    box.appendChild(h);
+    extra.lines.forEach(function (line) {
+      var p = document.createElement('p');
+      String(line).split(/(\[[^\]]{1,12}\])/).forEach(function (part) {
+        var m = /^\[([^\]]+)\]$/.exec(part);
+        if (m) { var k = document.createElement('kbd'); k.textContent = m[1]; p.appendChild(k); }
+        else if (part) p.appendChild(document.createTextNode(part));
+      });
+      box.appendChild(p);
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (helpOpen()) { if (e.key === 'Escape') setHelp(false); return; }
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === ' ') { e.preventDefault(); if (!e.repeat) ViewerPowerButton(); return; }
+    var stepDir = { n: 1, '>': 1, '.': 1, p: -1, '<': -1, ',': -1 }[k];
+    if (stepDir) {
+      if (presetSteps && !STATE_ON && !e.repeat) { e.preventDefault(); window.jmtStudio.step(stepDir); }
+      return;
+    }
+    if (k === 'ArrowUp' || k === 'ArrowDown') {
+      e.preventDefault();
+      cancelAnimationFrame(tiltBack);
+      tiltKeys++;
+      var before = +tilt.value;
+      tilt.value = Math.max(-90, Math.min(90, before + (k === 'ArrowUp' ? 5 : -5)));
+      recordTilt(+tilt.value - before);
+      applyTilt();
+      return;
+    }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      e.preventDefault();
+      var deg = k === 'ArrowRight' ? 6 : -6;
+      // Swinging with the mouse, the twist holds the blade where it is, as the right button does.
+      if (swinging && !heldPose) heldPose = MOVE_MATRIX;
+      twistKeys++;
+      twistBy(deg); recordTwist(deg);
+      return;
+    }
+    if (e.repeat) return;
+    if (k === 'c') press('AddClash');
+    else if (k === 's') press('AddStab');
+    else if (k === 'b') press('AddBlast');
+    else if (k === 'f') press('AddForce');
+    else if (k === 'q') { if (ViewerSound.has && ViewerSound.has('quote') && window.EFFECT_QUOTE !== undefined) blade.addEffect(EFFECT_QUOTE, 0.0); }
+    else if (k === 't') { if (ViewerSound.track) ViewerSound.track(currentTrack); }
+    else if (LOCKUP_KEYS[k] && !heldLockupKey) {
+      var b = lockupButtons.filter(function (x) { return x.dataset.lockup === LOCKUP_KEYS[k]; })[0];
+      if (!shows(b)) return;
+      if (LOCKUP_KEYS[k] === 'LOCKUP_MELT') closeSliders('melt');
+      heldLockupKey = k;
+      setLockup(LOCKUP_KEYS[k]);
+    }
+  });
+  document.addEventListener('keyup', function (e) {
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === heldLockupKey) {
+      heldLockupKey = null;
+      if (STATE_LOCKUP === window[LOCKUP_KEYS[k]]) setLockup(null);
+    }
+    if ((k === 'ArrowLeft' || k === 'ArrowRight') && twistKeys) { twistKeys = 0; letGoOfTwist(); }
+    if ((k === 'ArrowUp' || k === 'ArrowDown') && tiltKeys) { tiltKeys = 0; levelTilt(); }
+  });
+  // The window losing focus ends a held key's lockup, as letting go would.
+  window.addEventListener('blur', function () {
+    if (heldLockupKey) { var k = heldLockupKey; heldLockupKey = null; if (STATE_LOCKUP === window[LOCKUP_KEYS[k]]) setLockup(null); }
+    if (twistKeys) { twistKeys = 0; springBack(); }
+    if (tiltKeys) { tiltKeys = 0; levelTilt(); }
+  });
+  // The key on each button's tooltip.
+  var KEY_TIPS = [['Power', 'Space'], ['AddClash', 'C'], ['AddStab', 'S'], ['AddBlast', 'B'], ['AddForce', 'F']];
+  KEY_TIPS.forEach(function (kt) {
+    var el = kt[0] === 'Power' ? document.querySelector('button[onclick="ViewerPowerButton()"]')
+      : (EDITOR_BUTTONS.filter(function (x) { return x.fn === kt[0]; })[0] || {}).el;
+    if (el && el.title && el.title.indexOf('(' + kt[1] + ')') < 0) el.title += ' (' + kt[1] + ')';
+  });
+  lockupButtons.forEach(function (b) {
+    var key = Object.keys(LOCKUP_KEYS).filter(function (x) { return LOCKUP_KEYS[x] === b.dataset.lockup; })[0];
+    if (key) b.title += ' Or hold ' + key.toUpperCase() + '.';
   });
 })();

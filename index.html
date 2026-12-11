@@ -840,6 +840,33 @@ body.dark-mode .page-left #viewer_paste {
   opacity: 0.25;
   z-index: 1;
 }
+/* Record GIF: top right of the blade area, quiet like Paste style. The countdown shows over the
+   blade and is not part of the picture that is recorded. */
+body.dark-mode .page-left #viewer_gif {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  margin: 0;
+  opacity: 0.25;
+  z-index: 1;
+}
+body.dark-mode .page-left #viewer_gif:hover,
+body.dark-mode .page-left #viewer_gif:focus-visible,
+body.dark-mode .page-left #viewer_gif.recording { opacity: 1; }
+body.dark-mode .page-left #viewer_gif.recording { color: #ff6b6b; border-color: #a33; }
+#viewer_countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: bold 96px/1 sans-serif;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 0 20px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  z-index: 2;
+}
+#viewer_countdown.viewer-hidden { display: none; }
 /* The tilt slider: upright at the left of the blade area, dim until hovered. */
 body.dark-mode .page-left #viewer_tilt {
   position: absolute;
@@ -926,7 +953,71 @@ body.dark-mode {
   margin-top: 10px;
   font-size: 12px;
   color: #888;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
 }
+/* Help: a quiet link at the right end of the bottom row; the sheet opens over the page. */
+.viewer-credit #viewer_help {
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: #888;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.viewer-credit #viewer_help:hover { color: #ccc; }
+#viewer_help_sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#viewer_help_sheet.viewer-hidden { display: none; }
+#viewer_help_card {
+  background: #15181c;
+  border: 1px solid #2c3138;
+  border-radius: 6px;
+  color: #ddd;
+  font-size: 13px;
+  line-height: 1.45;
+  max-width: 640px;
+  max-height: 85vh;
+  overflow: auto;
+  padding: 16px 20px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+}
+#viewer_help_card h2 { font-size: 15px; margin: 0 0 8px; color: #fff; }
+#viewer_help_card h3 { font-size: 13px; margin: 12px 0 4px; color: #7fb4e6; }
+#viewer_help_card p { margin: 0 0 4px; }
+#viewer_help_card kbd {
+  display: inline-block;
+  min-width: 14px;
+  padding: 0 4px;
+  border: 1px solid #444;
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  background: #222;
+  color: #eee;
+  font: 11px/16px Consolas, monospace;
+  text-align: center;
+}
+#viewer_help_card table { border-collapse: collapse; margin: 2px 0 4px; }
+#viewer_help_card td { padding: 2px 10px 2px 0; vertical-align: top; }
+#viewer_help_close {
+  float: right;
+  background: none;
+  border: none;
+  color: #888;
+  font-size: 18px;
+  cursor: pointer;
+}
+#viewer_help_close:hover { color: #fff; }
 .viewer-credit a {
   color: inherit;
 }
@@ -1746,6 +1837,8 @@ void main() {
         <input id="viewer_tilt" type="range" min="-90" max="90" step="1" value="0" title="Tilt the blade up or down. Click to level it again.">
         <input id="viewer_swing" type="range" min="0" max="800" step="1" value="0" title="Swing the blade at a steady speed, faster to the right. Click to stop.">
         <div id="viewer_ignite" class="viewer-hidden">Click to ignite</div>
+        <button id="viewer_gif" title="Record a 5-second GIF of the blade, after a 3-second countdown">Record GIF</button>
+        <div id="viewer_countdown" class="viewer-hidden"></div>
         <button id="viewer_paste" title="Show the blade style on your clipboard. You can also press Ctrl+V anywhere on the page.">Paste style</button>
         <button
           id="ENLARGE" class="viewer-hidden"
@@ -1862,6 +1955,31 @@ void main() {
       <div class="viewer-credit">
         Based on the <a href="https://github.com/profezzorn/ProffieOS-StyleEditor" target="_blank" rel="noopener">ProffieOS Style Editor</a> by profezzorn.
         <a href="https://github.com/rtaylor2280/Proffie-StyleViewer" target="_blank" rel="noopener">Source</a> (GPL-3.0).
+        <button id="viewer_help" title="How to use the viewer: keys, mouse, and controls">Help</button>
+      </div>
+      <div id="viewer_help_sheet" class="viewer-hidden">
+        <div id="viewer_help_card" role="dialog" aria-label="How to use the viewer">
+          <button id="viewer_help_close" title="Close">&times;</button>
+          <h2>How to use the viewer</h2>
+          <h3>The blade</h3>
+          <p><kbd>Space</kbd> or Power lights the blade or turns it off. With Preon lit, the preon plays first; with Postoff lit, the post-off plays as the blade finishes retracting.</p>
+          <h3>Swing, tilt, and twist</h3>
+          <p>Click the blade to swing it with the mouse. Click again while swinging to clash, and move off the blade to stop. The slider at the bottom right swings it at a steady speed.</p>
+          <p>The slider at the left tilts the blade and holds the angle. Hold <kbd>&uarr;</kbd> or <kbd>&darr;</kbd> to tilt it for a moment; it comes back level when you let go.</p>
+          <p>Hold the right mouse button on the blade and move across it, or hold <kbd>&larr;</kbd> or <kbd>&rarr;</kbd>, to twist the hilt. With the blade off, twist it 30 degrees or more and let go to ignite with no preon.</p>
+          <h3>Effects</h3>
+          <table>
+            <tr><td><kbd>C</kbd> Clash</td><td><kbd>S</kbd> Stab</td><td><kbd>B</kbd> Blast</td><td><kbd>F</kbd> Force</td></tr>
+            <tr><td><kbd>Q</kbd> Quote</td><td><kbd>T</kbd> Track on or off</td><td colspan="2"></td></tr>
+            <tr><td>Hold <kbd>L</kbd> Lockup</td><td>Hold <kbd>D</kbd> Drag</td><td>Hold <kbd>M</kbd> Melt</td><td>Hold <kbd>K</kbd> Lightning block</td></tr>
+          </table>
+          <p>The buttons show only for what the style and the font use. A lockup button stays on until it is clicked again; a held key ends it when you let go.</p>
+          <h3>Color and levels</h3>
+          <p>When the style changes color, Color change shows a slider. Twisting the hilt turns whichever slider is open.</p>
+          <h3>Your own style</h3>
+          <p>Copy a blade style and click Paste style, or press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>Cmd</kbd>+<kbd>V</kbd> on a Mac) anywhere on the page.</p>
+          <div id="viewer_help_extra"></div>
+        </div>
       </div>
 
         <pre class="viewer-hidden"><textarea

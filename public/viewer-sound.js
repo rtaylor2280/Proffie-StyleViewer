@@ -8,13 +8,18 @@
 // the ignition sound, as config.ini says (default 100). Lockups play their begin sound, loop, and
 // end sound. Sound lengths for WavLen<> come from the
 // file chosen for each effect, which is picked before the effect fires.
-window.ViewerSound = (function () {
-  var base = new URL(window.location.href).searchParams.get('font');
+// makeViewerSound(address) builds the player for one font; a preset step in Studio shuts the
+// old one down (dispose) and builds one for the new font, with no reload of the page.
+// One audio engine for the page: starting a new one for each font was slow to set up.
+var viewerAudio = null;
+var makeViewerSound = function (base) {
   var inert = {
     active: false, wavMs: function () { return null; }, lockup: function () {},
     onEffect: function () {}, ready: Promise.resolve(),
     held: function () { return false; }, whenHeard: function () { return Promise.resolve(); },
     prepare: function () { return Promise.resolve(); },
+    has: function () { return false; }, track: function () { return false; },
+    dispose: function () {},
   };
   if (!base) return inert;
   if (!/\/$/.test(base)) base += '/';
@@ -34,7 +39,7 @@ window.ViewerSound = (function () {
     LOCKUP_LIGHTNING_BLOCK: { begin: ['bgnlb', 'bgnlock'], loop: ['lb', 'lock', 'lockup'], end: ['endlb', 'endlock'] },
   };
 
-  var ctx = new (window.AudioContext || window.webkitAudioContext)();
+  var ctx = viewerAudio = viewerAudio || new (window.AudioContext || window.webkitAudioContext)();
   var master = ctx.createGain();
   master.gain.value = 0.8;
   master.connect(ctx.destination);
@@ -268,7 +273,7 @@ window.ViewerSound = (function () {
     }
     humDuck.gain.setTargetAtTime(humVolume, ctx.currentTime, 0.02);
   };
-  setInterval(swingTick, 20);
+  var tickTimer = setInterval(swingTick, 20);
 
   var names = {};
   var onEffect = function (type) {
@@ -373,6 +378,7 @@ window.ViewerSound = (function () {
     .then(function () { if (STATE_ON && !hum) startHum(0); })
     .catch(function (e) { console.log('Font not loaded: ' + e); });
 
+  var trackNode = null;
   var api = {
     active: true,
     quiet: false,
@@ -415,6 +421,27 @@ window.ViewerSound = (function () {
     },
     // The file an effect last played (its path in the font), or null.
     played: function (key) { return playing[key] || null; },
+    // Stops everything this font plays and lets go of it, before the next font's player starts.
+    dispose: function () {
+      clearInterval(tickTimer);
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+      try { master.disconnect(); } catch (e) {}
+    },
+    // True when the font has sounds of this name (force, quote).
+    has: function (name) { return !!choices([name]); },
+    // Plays a track, or stops the one playing. `path` is the preset's track inside the font folder
+    // (tracks/x.wav); without one, the font's first track. Returns true when one starts.
+    track: function (path) {
+      if (trackNode && !trackNode.stopped) { stop(trackNode, 300); trackNode = null; return false; }
+      var list = choices(['tracks']) || [];
+      var p = path && list.indexOf(path) >= 0 ? path : list[0];
+      if (!p || ctx.state === 'suspended') return false;
+      var mine = trackNode = play(p, { onended: function () { if (trackNode === mine) trackNode = null; } });
+      return true;
+    },
   };
   return api;
-})();
+};
+window.makeViewerSound = makeViewerSound;
+window.ViewerSound = makeViewerSound(new URL(window.location.href).searchParams.get('font'));
