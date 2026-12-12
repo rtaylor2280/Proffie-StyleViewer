@@ -863,6 +863,7 @@ body.dark-mode .page-left #viewer_swinglock {
   font-size: 12.8px; font-weight: 600; white-space: nowrap; opacity: 0.4; pointer-events: none; z-index: 1;
 }
 body.dark-mode .page-left #viewer_swinglock.viewer-hidden { display: none; }
+body.dark-mode .page-left #viewer_swinglock.hint { background: #222; border-color: #333; color: #aaa; opacity: 0.5; }
 #viewer_countdown {
   position: absolute;
   inset: 0;
@@ -948,6 +949,14 @@ body.dark-mode .page-left #viewer_paste:focus-visible { opacity: 1; }
 /* Until the viewer has sorted out its controls, only the black page and the blade area show,
    not the editor's own controls for a frame. */
 html { background: #000; }
+/* The blade area runs edge to edge, so the page never scrolls sideways (a scroll bar would
+   change the width it is fitted to, and the two would chase each other). */
+html, body { overflow-x: hidden; }
+/* Scroll bars as JMT Studio draws them in its dark theme: thin, no track. */
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+*::-webkit-scrollbar-corner { background: transparent; }
 body.viewer-loading .page-left *:not(canvas):not(.canvas-container) {
   visibility: hidden;
   /* Shown after 3 seconds whatever happens, should the script never get to it. */

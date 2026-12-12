@@ -173,15 +173,20 @@
   var MIN_W = 480;
   var fit = function () {
     var c = FIND('canvas_id');
-    var left = c.getBoundingClientRect().left;
-    var availW = document.documentElement.clientWidth - 2 * left;
+    // The area runs edge to edge: the page's margin is taken back on both sides, so the page
+    // itself stays the window's width.
+    var box = c.parentElement;
+    var left = c.getBoundingClientRect().left - (parseFloat(box.style.marginLeft) || 0);
+    box.style.marginLeft = box.style.marginRight = -left + 'px';
+    var availW = document.documentElement.clientWidth;
     // Everything that is not the canvas: measured on the content, since the page's own height
     // reads as the window's whenever the content is shorter than the window.
     var table = c.closest('table');
     var below = table.getBoundingClientRect().bottom + window.scrollY + left - c.offsetHeight;
     var availH = window.innerHeight - below;
     var w = availW, h = w / ASPECT;
-    if (h > availH && availH > 60) { h = availH; w = h * ASPECT; }
+    // A short window takes height off the area, never width, so the blade is never cut off at one side.
+    if (h > availH && availH > 60) h = availH;
     // Not smaller than this, however small the window: past it the page scrolls.
     if (w < MIN_W) { w = MIN_W; h = w / ASPECT; }
     // A tilted blade takes more height: the area grows into the room left in the window, and the
@@ -701,8 +706,10 @@
   var editorMove = window.mouse_move, editorLeave = window.mouse_leave, editorClick = window.AddClickedEffect;
   // The blade area's tooltip says what a click does now (the editor's own describes hover swings
   // and a settings panel the viewer does not have).
+  var showLock = null;
   var setSwinging = function (on) {
     swinging = on;
+    if (showLock) showLock();
     FIND('canvas_id').title = on
       ? 'Move the mouse to swing. Click to clash. Move off the blade to stop. Hold Shift to swing with no edge (the cursor hides until you let go), or press Shift+S to keep it that way until Shift+S again.'
       : 'Click to swing the blade with your mouse.';
@@ -884,10 +891,13 @@
   // gives the mouse back first.
   var studio = window.jmtStudio || {};
   var lockBadge = document.getElementById('viewer_swinglock');
-  var showLock = function () {
+  // A mouse swing shows the hint, quiet; the mouse held shows the mode, in blue.
+  showLock = function () {
     if (!lockBadge) return;
-    lockBadge.classList.toggle('viewer-hidden', !locked());
-    lockBadge.textContent = keepMouse ? 'Swing lock (Esc)' : 'Swinging (release)';
+    var held = locked();
+    lockBadge.classList.toggle('viewer-hidden', !held && !swinging);
+    lockBadge.classList.toggle('hint', !held);
+    lockBadge.textContent = held ? (keepMouse ? 'Swing lock (Esc)' : 'Swinging (release)') : 'Swinging (hold Shift)';
   };
   document.addEventListener('pointerlockchange', function () {
     if (!locked()) keepMouse = false;
