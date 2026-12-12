@@ -704,11 +704,14 @@
   var setSwinging = function (on) {
     swinging = on;
     FIND('canvas_id').title = on
-      ? 'Move the mouse to swing. Click to clash. Move off the blade to stop.'
+      ? 'Move the mouse to swing. Click to clash. Move off the blade to stop. Hold Shift to swing with no edge (the cursor hides until you let go), or press Shift+S to keep it that way until Shift+S again.'
       : 'Click to swing the blade with your mouse.';
   };
   // While the hilt is being twisted (right button held) the swing holds where it is.
-  window.mouse_move = function (e) { if (swinging && !heldPose) { editorMove(e); recordMouse(e); } };
+  // The editor's own mouse_move snaps the blade to rest while Shift is down; Shift here keeps a
+  // swing going (B-797), so the editor is handed the position only.
+  var moveBlade = function (e) { editorMove({ clientX: e.clientX, clientY: e.clientY, shiftKey: false }); };
+  window.mouse_move = function (e) { if (swinging && !heldPose && document.pointerLockElement !== FIND('canvas_id')) { moveBlade(e); recordMouse(e); } };
   // The swing speed while swinging with the mouse, in degrees a second as ProffieOS counts it,
   // from how fast the mouse crosses the blade area over the last 100 ms. The drawn blade turns
   // only a few degrees for a long mouse move, so the mouse is scaled to a hand's swing: one
@@ -828,9 +831,73 @@
   var endTwist = function (e) { if (twistDrag && e.button === 2) { twistDrag = null; letGoOfTwist(); } };
   bladeArea.addEventListener('pointerup', endTwist);
   bladeArea.addEventListener('pointercancel', function () { twistDrag = null; springBack(); });
-  window.mouse_leave = function (e) { if (twistDrag) return; heldPose = null; setSwinging(false); editorLeave(e); applyTilt(); };
+  // Shift held while swinging takes the mouse (pointer lock): the cursor hides and the mouse's
+  // own movement swings the blade, with no edge to the area or the window. The blade's pose follows
+  // a position kept within half an area of the blade area; the swing speed follows the movement.
+  // Letting go of Shift gives the cursor back where it was, and the swing goes on there. [B-797]
+  // Shift+S keeps it that way without holding Shift, until Shift+S again (or Esc, which the
+  // browser uses to give the mouse back).
+  var keepMouse = false;
+  var shiftHeld = false, overBlade = false, lastX = 0, lastY = 0, lockX = 0, lockY = 0, runX = 0, runY = 0;
+  var stopSwinging = function (e) { heldPose = null; setSwinging(false); editorLeave(e); applyTilt(); };
+  var locked = function () { return document.pointerLockElement === bladeArea; };
+  var takeMouse = function () {
+    if (!swinging || !(shiftHeld || keepMouse) || locked() || !bladeArea.requestPointerLock) return;
+    lockX = runX = lastX; lockY = runY = lastY;
+    try { var p = bladeArea.requestPointerLock(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  };
+  var giveMouseBack = function () { if (locked()) document.exitPointerLock(); };
+  bladeArea.addEventListener('mouseenter', function () { overBlade = true; });
+  window.mouse_leave = function (e) {
+    overBlade = false;
+    if (twistDrag || locked()) return;
+    stopSwinging(e);
+  };
+  document.addEventListener('mousemove', function (e) {
+    if (!locked()) { lastX = e.clientX; lastY = e.clientY; return; }
+    if (!swinging || heldPose) return;
+    var r = bladeArea.getBoundingClientRect(), padX = r.width / 2, padY = r.height / 2;
+    lockX = Math.max(r.left - padX, Math.min(r.right + padX, lockX + e.movementX));
+    lockY = Math.max(r.top - padY, Math.min(r.bottom + padY, lockY + e.movementY));
+    // Past the edge the pose stops, so the speed is read from the movement, which has no edge.
+    runX += e.movementX; runY += e.movementY;
+    moveBlade({ clientX: lockX, clientY: lockY }); recordMouse({ clientX: runX, clientY: runY });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Shift') { shiftHeld = true; takeMouse(); return; }
+    if (e.shiftKey && e.code === 'KeyS' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e)) {
+      // Shift+S is the swing lock, not a stab.
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat) return;
+      keepMouse = !keepMouse;
+      showLock();
+      if (keepMouse) { if (!swinging) window.AddClickedEffect(); else takeMouse(); }
+      else if (!shiftHeld) giveMouseBack();
+    }
+  });
+  document.addEventListener('keyup', function (e) {
+    if (e.key !== 'Shift') return;
+    shiftHeld = false;
+    if (!keepMouse) giveMouseBack();
+  });
+  // In Studio, Escape closes the viewer, so the app is told while the mouse is held and its Escape
+  // gives the mouse back first.
+  var studio = window.jmtStudio || {};
+  var lockBadge = document.getElementById('viewer_swinglock');
+  var showLock = function () {
+    if (!lockBadge) return;
+    lockBadge.classList.toggle('viewer-hidden', !locked());
+    lockBadge.textContent = keepMouse ? 'Swing lock (Esc)' : 'Swinging (release)';
+  };
+  document.addEventListener('pointerlockchange', function () {
+    if (!locked()) keepMouse = false;
+    showLock();
+    if (typeof studio.mouseHeld === 'function') studio.mouseHeld(locked());
+  });
+  if (typeof studio.onReleaseMouse === 'function') studio.onReleaseMouse(function () { keepMouse = false; giveMouseBack(); });
+  window.addEventListener('blur', function () { shiftHeld = false; keepMouse = false; giveMouseBack(); });
   window.AddClickedEffect = function () {
-    if (!swinging) { tilt.value = 0; swingRange.value = 0; drawSwingTrack(); applyTilt(); setSwinging(true); return; }
+    if (!swinging) { tilt.value = 0; swingRange.value = 0; drawSwingTrack(); applyTilt(); setSwinging(true); takeMouse(); return; }
     editorClick();
   };
   window.addEventListener('DOMContentLoaded', function () { setTimeout(function () { setSwinging(false); }, 0); });
@@ -969,13 +1036,30 @@
   };
   var LOCKUP_KEYS = { l: 'LOCKUP_NORMAL', d: 'LOCKUP_DRAG', m: 'LOCKUP_MELT', k: 'LOCKUP_LIGHTNING_BLOCK' };
   var heldLockupKey = null, twistKeys = 0, tiltKeys = 0, tiltBack = null;
+  // Up or Down held turns the blade at a steady TILT_SPEED degrees a second until it reaches 90,
+  // so it swings the whole way out; let go, it springs back level at a steady BACK_SPEED.
+  var TILT_SPEED = 150, BACK_SPEED = 320;
+  var holdTilt = function (dir) {
+    var last = performance.now();
+    var step = function (t) {
+      var was = +tilt.value;
+      var next = Math.max(-90, Math.min(90, was + dir * TILT_SPEED * (t - last) / 1000));
+      last = t;
+      tilt.value = next;
+      recordTilt(+tilt.value - was);
+      applyTilt();
+      if (tiltKeys && Math.abs(next) < 90) tiltBack = requestAnimationFrame(step);
+    };
+    tiltBack = requestAnimationFrame(step);
+  };
   var levelTilt = function () {
     cancelAnimationFrame(tiltBack);
     var from = +tilt.value, t0 = performance.now();
+    var ms = Math.max(100, Math.abs(from) / BACK_SPEED * 1000);
     var step = function (t) {
-      var k = Math.min(1, (t - t0) / 180);
+      var k = Math.min(1, (t - t0) / ms);
       var was = +tilt.value;
-      tilt.value = Math.round(from * (1 - k) * (1 - k));
+      tilt.value = Math.round(from * (1 - k));
       recordTilt(+tilt.value - was);
       applyTilt();
       if (k < 1) tiltBack = requestAnimationFrame(step);
@@ -1098,12 +1182,10 @@
     }
     if (k === 'ArrowUp' || k === 'ArrowDown') {
       e.preventDefault();
+      if (e.repeat && tiltKeys) return;
       cancelAnimationFrame(tiltBack);
       tiltKeys++;
-      var before = +tilt.value;
-      tilt.value = Math.max(-90, Math.min(90, before + (k === 'ArrowUp' ? 5 : -5)));
-      recordTilt(+tilt.value - before);
-      applyTilt();
+      holdTilt(k === 'ArrowUp' ? 1 : -1);
       return;
     }
     if (k === 'ArrowLeft' || k === 'ArrowRight') {
